@@ -732,9 +732,12 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - language — grc, la, syc, cop (several separated by "; ")
             - corpusPath — path of the work's file from the root of the normalized corpus,
               e.g. "tlg2042_ORIGENES/tlg2042.005_.../tlg2042.005_....xml". A filled
-              corpusPath means the link to the text is established.
+              corpusPath means the link to the text is established. When the corpus
+              splits the work over several files, list all paths separated by "; ",
+              in the order of the work.
             - ctsUrn — work-level CTS URN, e.g. "urn:cts:greekLit:tlg2042.tlg005".
               Read it from the `<idno type="CTS-URN">` of that file, do not guess it.
+              For several files: their URNs, "; "-separated, in the corpusPath order.
             - tlgAuthorId — TLG author number, padded, e.g. "tlg2042" (temporary field:
               raw material for matching the work to the corpus)
             - clavis — external identifier, e.g. "CPG5208"

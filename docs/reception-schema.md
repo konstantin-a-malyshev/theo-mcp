@@ -45,6 +45,14 @@ Hence two rules:
   backslash is an escape character in the backup JSON, in Gremlin strings and in
   regexes). Empty `corpusPath` means the work is not matched yet; that emptiness
   is the status, no extra flag needed.
+
+  A work whose text the corpus splits over several files (Origen's commentary on
+  John is `tlg2042.005` + `tlg2042.079`; a biblIndex group such as Gregory of
+  Nazianzus, *Orationes 27–31*, is five files) lists every path, separated by
+  `"; "`, in the order of the work (books, orations), and `ctsUrn` lists the
+  files' URNs in the same order and separator — the n-th URN belongs to the n-th
+  path. The separator is the one `language` uses; it cannot occur inside a path,
+  because a `;` is never part of a canon title.
 - **The locus as printed stays apart from the resolved pointer.** `edition` +
   `locus*`/`page*`/`subpage*`/`line*` is what the source said; `ctsUrn` +
   `ctsUrnStatus` is where it actually lands in the corpus. Merging them would
@@ -59,7 +67,7 @@ Hence two rules:
 | `titleLatin` | str | `latinName` (100%) | the scholarly standard for identifying a work |
 | `abbreviation` | str | `abbreviation` (54%) | sigla, e.g. `IO.COM`; appears in `citation` |
 | `language` | str | `transmissionLanguages` | `grc`, `la`, `syc`, `cop`; several separated by `"; "` |
-| `ctsUrn` | str | — | work level, e.g. `urn:cts:greekLit:tlg2042.tlg005`. **Read from the file's `<idno type="CTS-URN">`, never guessed** |
+| `ctsUrn` | str | — | work level, e.g. `urn:cts:greekLit:tlg2042.tlg005`. **Read from the file's `<idno type="CTS-URN">`, never guessed**. Several, separated by `"; "`, when `corpusPath` lists several files |
 | `tlgAuthorId` | str | `tlgId` of the author | padded with the prefix: `tlg2042`, `tlg0645` — the form that prefixes both the corpus folder and the URN. **Temporary**: denormalised from the author so bulk matching need not walk edges; the source of truth moves to `person` once it carries fields |
 | `corpusPath` | str | — | see above |
 | `clavis` | str | `clavisNumbers` (92%) | e.g. `CPG5208`, an external authority id |
