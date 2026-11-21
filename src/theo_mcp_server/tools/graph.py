@@ -25,6 +25,7 @@ from ..gremlin_helpers import (
     get_unique_vertex_id_by_caption,
     create_edge,
     search_vertices,
+    list_reception_works,
     flatten_value_map,
     update_vertex_properties_by_caption,
     validate_quotation_status,
@@ -926,6 +927,29 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return search_vertices(g, ["receptionWork", "receptionPassage"], searchText, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_reception_works(
+        ctx: Context[ServerSession, AppContext],
+        hasCorpusPath: bool | None = None,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """
+            List reception works, ordered by caption: `offset` items skipped,
+            at most `limit` returned.
+
+            `hasCorpusPath` filters by whether the work is already linked to a file
+            of the normalized corpus:
+            - true  — only works with a filled `corpusPath`
+            - false — only works still unmatched (property missing or empty)
+            - omitted — all reception works
+        """
+        try:
+            g = get_g(ctx)
+            return list_reception_works(g, hasCorpusPath, offset, limit)
         except Exception:
             raise ToolError(traceback.format_exc())
 

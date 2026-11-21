@@ -540,6 +540,75 @@ async def test_reception_work_and_passage(mcp_session):
         assert delete_result.structuredContent["deleted"] is True
 
 
+async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
+    """Page through get_reception_works and return the captions it yields."""
+    captions = []
+    offset = 0
+    while True:
+        args = {"offset": offset, "limit": page}
+        if hasCorpusPath is not None:
+            args["hasCorpusPath"] = hasCorpusPath
+        result = await mcp_session.call_tool("get_reception_works", args)
+        rows = result.structuredContent["result"]
+        captions.extend(row["caption"] for row in rows)
+        if len(rows) < page:
+            return captions
+        offset += page
+
+
+@pytest.mark.anyio
+async def test_get_reception_works_by_corpus_path(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    matched_caption = f"test_reception_works_MATCHED_{timestamp}"
+    unmatched_caption = f"test_reception_works_UNMATCHED_{timestamp}"
+
+    await mcp_session.call_tool(
+        "create_reception_work",
+        {
+            "caption": matched_caption,
+            "properties": {
+                "corpusPath": "tlg0645_JUSTINUS_MARTYR/tlg0645.001_Apologia/tlg0645.001_Apologia.xml"
+            },
+        },
+    )
+    await mcp_session.call_tool("create_reception_work", {"caption": unmatched_caption})
+
+    try:
+        matched = await _collect_reception_works(mcp_session, True)
+        assert matched_caption in matched
+        assert unmatched_caption not in matched
+
+        unmatched = await _collect_reception_works(mcp_session, False)
+        assert unmatched_caption in unmatched
+        assert matched_caption not in unmatched
+
+        # no filter: every work is listed exactly once
+        every = await _collect_reception_works(mcp_session, None)
+        assert len(every) == len(set(every)) == len(matched) + len(unmatched)
+        assert {matched_caption, unmatched_caption} <= set(every)
+
+        # offset/limit cut consecutive, non-overlapping windows of that same order
+        first = await mcp_session.call_tool("get_reception_works", {"offset": 0, "limit": 3})
+        second = await mcp_session.call_tool("get_reception_works", {"offset": 2, "limit": 3})
+        first_captions = [row["caption"] for row in first.structuredContent["result"]]
+        second_captions = [row["caption"] for row in second.structuredContent["result"]]
+        assert first_captions == every[:3]
+        assert second_captions == every[2:5]
+
+        # the default order is by caption, ascending
+        assert every == sorted(every)
+
+        for bad_args in ({"offset": -1}, {"limit": 0}):
+            bad_result = await mcp_session.call_tool("get_reception_works", bad_args)
+            assert bad_result.isError
+    finally:
+        for caption in (matched_caption, unmatched_caption):
+            delete_result = await mcp_session.call_tool(
+                "delete_reception_work_by_caption", {"caption": caption}
+            )
+            assert delete_result.structuredContent["deleted"] is True
+
+
 @pytest.mark.anyio
 async def test_move_notion_to_group(mcp_session):
     prefix = "test_move_notion_to_group"

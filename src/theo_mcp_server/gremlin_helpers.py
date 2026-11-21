@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from gremlin_python.process.graph_traversal import __
-from gremlin_python.process.traversal import T, P, TextP
+from gremlin_python.process.traversal import T, P, TextP, Order
 from gremlin_python.process.graph_traversal import GraphTraversalSource
 from mcp.server.fastmcp import Context
 from mcp.server.session import ServerSession
@@ -85,6 +85,38 @@ def search_vertices(g: GraphTraversalSource, types: list[str], search_text: str,
     t = g.V().has('type', P.within(types)).has('caption', TextP.containing(search_text))
 
     raw_list = t.limit(limit).valueMap(True).toList()
+    return [flatten_value_map(r) for r in raw_list]
+
+def list_reception_works(
+    g: GraphTraversalSource,
+    has_corpus_path: bool | None = None,
+    offset: int = 0,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """List receptionWorks, optionally filtered by whether `corpusPath` is filled.
+
+    `has_corpus_path=True` keeps only works already linked to a file of the
+    normalized corpus, `False` only those still unmatched; `None` keeps all.
+    An empty string counts as unfilled. Ordered by caption so that paging with
+    `offset` is stable across calls.
+    """
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    t = g.V().has("type", "receptionWork")
+    if has_corpus_path is True:
+        t = t.has("corpusPath").not_(__.has("corpusPath", ""))
+    elif has_corpus_path is False:
+        t = t.or_(__.hasNot("corpusPath"), __.has("corpusPath", ""))
+
+    raw_list = (
+        t.order().by("caption", Order.asc)
+        .range_(offset, offset + limit)
+        .valueMap(True)
+        .toList()
+    )
     return [flatten_value_map(r) for r in raw_list]
 
 def get_vertices_by_type(g: GraphTraversalSource, type: str, limit: int = 10) -> list[dict[str, Any]]:
