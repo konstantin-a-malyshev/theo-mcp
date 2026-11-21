@@ -609,6 +609,140 @@ async def test_get_reception_works_by_corpus_path(mcp_session):
             assert delete_result.structuredContent["deleted"] is True
 
 
+async def _range_captions(mcp_session, args):
+    """`(total, captions)` of one `get_reception_passages_by_verse_range` call."""
+    result = await mcp_session.call_tool("get_reception_passages_by_verse_range", args)
+    payload = result.structuredContent
+    return payload["total"], [p["caption"] for p in payload["passages"]]
+
+
+@pytest.mark.anyio
+async def test_get_reception_passages_by_verse_range(mcp_session):
+    prefix = "test_passages_by_range"
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+
+    work_caption = f"{prefix}_WORK_{timestamp}"
+    group_caption = f"{prefix}_GROUP_{timestamp}"
+    # Two passages, one reaching the range directly and one only through a group.
+    direct_caption = f"{prefix}_A_DIRECT_{timestamp}"
+    via_group_caption = f"{prefix}_B_VIA_GROUP_{timestamp}"
+    # A deliberately quiet two-verse range — nothing imported refers to it yet, so
+    # the pages stay small; the counts are deltas regardless.
+    start_verse, end_verse = "Mt 28:20", "Mk 1:1"
+
+    # What the range holds before this test adds to it — the graph carries imported
+    # passages too, so every assertion below is a delta, never an absolute count.
+    base_with_groups, _ = await _range_captions(
+        mcp_session,
+        {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 1},
+    )
+    base_direct_only, _ = await _range_captions(
+        mcp_session,
+        {
+            "startVerseCaption": start_verse,
+            "endVerseCaption": end_verse,
+            "includeVerseGroups": False,
+            "limit": 1,
+        },
+    )
+
+    await mcp_session.call_tool("create_reception_work", {"caption": work_caption})
+    await mcp_session.call_tool(
+        "create_verse_group", {"caption": group_caption, "relationships": {"contains": [end_verse]}}
+    )
+    for caption, target in ((direct_caption, start_verse), (via_group_caption, group_caption)):
+        await mcp_session.call_tool(
+            "create_reception_passage",
+            {
+                "caption": caption,
+                "properties": {"reference": target, "sourceKey": f"test:{caption}"},
+                "relationships": {"isContainedIn": [work_caption], "refersTo": [target]},
+            },
+        )
+
+    try:
+        total, captions = await _range_captions(
+            mcp_session,
+            {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 1000},
+        )
+        assert total == base_with_groups + 2
+        assert {direct_caption, via_group_caption} <= set(captions)
+        # the containing work travels with each passage
+        page = await mcp_session.call_tool(
+            "get_reception_passages_by_verse_range",
+            {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 1000},
+        )
+        mine = next(p for p in page.structuredContent["passages"] if p["caption"] == direct_caption)
+        assert mine["receptionWork"]["caption"] == work_caption
+        assert any(t["caption"] == start_verse for t in mine["refersTo"])
+
+        # without the verseGroup hop only the passage naming a verse of the range is left
+        direct_total, direct_captions = await _range_captions(
+            mcp_session,
+            {
+                "startVerseCaption": start_verse,
+                "endVerseCaption": end_verse,
+                "includeVerseGroups": False,
+                "limit": 1000,
+            },
+        )
+        assert direct_total == base_direct_only + 1
+        assert direct_caption in direct_captions
+        assert via_group_caption not in direct_captions
+
+        # a single verse: the end bound defaults to the start
+        single_total, single_captions = await _range_captions(
+            mcp_session, {"startVerseCaption": start_verse, "limit": 1000}
+        )
+        assert direct_caption in single_captions
+        assert via_group_caption not in single_captions  # its group holds `end_verse` only
+
+        # offset/limit cut consecutive, non-overlapping windows of one stable order
+        _, first = await _range_captions(
+            mcp_session,
+            {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 2},
+        )
+        _, second = await _range_captions(
+            mcp_session,
+            {
+                "startVerseCaption": start_verse,
+                "endVerseCaption": end_verse,
+                "offset": 1,
+                "limit": 2,
+            },
+        )
+        assert first == captions[:2]
+        assert second == captions[1:3]
+
+        # a page past the end is empty, and still reports the range's total
+        past_total, past_captions = await _range_captions(
+            mcp_session,
+            {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "offset": total + 10},
+        )
+        assert past_total == total
+        assert past_captions == []
+
+        bad_args = (
+            {"startVerseCaption": start_verse, "offset": -1},
+            {"startVerseCaption": start_verse, "limit": 0},
+            {"startVerseCaption": end_verse, "endVerseCaption": start_verse},  # reversed
+            {"startVerseCaption": "Ps 1:1", "endVerseCaption": "Ps 150:6"},  # too wide
+            {"startVerseCaption": "No Such 1:1"},
+        )
+        for args in bad_args:
+            bad_result = await mcp_session.call_tool("get_reception_passages_by_verse_range", args)
+            assert bad_result.isError, args
+    finally:
+        for tool, caption in (
+            ("delete_reception_passage_by_caption", direct_caption),
+            ("delete_reception_passage_by_caption", via_group_caption),
+            ("delete_verse_group_by_caption", group_caption),
+            ("delete_reception_work_by_caption", work_caption),
+        ):
+            delete_result = await mcp_session.call_tool(tool, {"caption": caption})
+            assert delete_result.structuredContent["deleted"] is True
+
+
 @pytest.mark.anyio
 async def test_move_notion_to_group(mcp_session):
     prefix = "test_move_notion_to_group"

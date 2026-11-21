@@ -26,6 +26,7 @@ from ..gremlin_helpers import (
     create_edge,
     search_vertices,
     list_reception_works,
+    find_reception_passages_by_verse_range,
     flatten_value_map,
     update_vertex_properties_by_caption,
     validate_quotation_status,
@@ -927,6 +928,47 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return search_vertices(g, ["receptionWork", "receptionPassage"], searchText, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_reception_passages_by_verse_range(
+        ctx: Context[ServerSession, AppContext],
+        startVerseCaption: str,
+        endVerseCaption: str | None = None,
+        includeVerseGroups: bool = True,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """
+            Reception passages that refer to any verse of a range of Scripture.
+
+            The range is given by two verse captions, in the `{book} {chapter}:{verse}`
+            form used everywhere else (see `get_verses_by_captions` for the list of book
+            abbreviations), e. g. `startVerseCaption="Jn 1:1"`, `endVerseCaption="Jn 1:18"`.
+            It may cross chapters and books — the bounds are read as positions in the
+            canonical order of the Bible. `endVerseCaption` omitted means the single
+            verse `startVerseCaption`.
+
+            A passage is counted when it refers to a verse of the range directly
+            (`receptionPassage -refersTo-> verse`) or through a verse group that
+            contains such a verse (`receptionPassage -refersTo-> verseGroup
+            -contains-> verse`) — that is how chapter-, multi-verse- and whole-book
+            references are recorded. Pass `includeVerseGroups=false` to keep only the
+            passages that name a verse of the range itself.
+
+            There can be thousands of passages for a single verse, so the result is
+            paged: `offset` items skipped, at most `limit` returned, ordered by caption.
+            `total` is the number of distinct passages of the whole range, which tells
+            you how far to page. Each passage carries its own properties, a
+            `receptionWork` summary (caption, corpusPath, ctsUrn) of the work it belongs
+            to, and `refersTo` — the verses and verse groups it actually points at.
+        """
+        try:
+            g = get_g(ctx)
+            return find_reception_passages_by_verse_range(
+                g, startVerseCaption, endVerseCaption, includeVerseGroups, offset, limit
+            )
         except Exception:
             raise ToolError(traceback.format_exc())
 
