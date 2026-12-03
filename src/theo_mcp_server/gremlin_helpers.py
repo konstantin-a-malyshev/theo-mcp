@@ -823,6 +823,7 @@ ANALYSIS_EXTRA_PROPS = (
     "translationEn",
     *rc.TOKEN_FIELDS,
     "durationSeconds",
+    "costUsd",
     "referencePurpose",
     "contextPurpose",
     "contextQuestion",
@@ -845,7 +846,7 @@ def analysis_caption(passage_caption: str, analyzed_at: str) -> str:
 def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
     """The extra fields of an analysis -> stored values; None or "" clears one.
 
-    The token counts and `durationSeconds` are stored as numbers, the rest as strings.
+    The token counts, `durationSeconds` and `costUsd` are stored as numbers, the rest as strings.
     """
     unknown = set(properties) - set(ANALYSIS_EXTRA_PROPS)
     if unknown:
@@ -859,6 +860,8 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
             out[key] = rc.normalize_token_count(raw, key)
         elif key == "durationSeconds":
             out[key] = rc.normalize_duration_seconds(raw)
+        elif key == "costUsd":
+            out[key] = rc.normalize_cost_usd(raw)
         elif key == "strainedDimensions":
             out[key] = rc.normalize_dimension_list(raw, key)
         elif raw is None:

@@ -209,11 +209,15 @@ def test_cost_fields():
     assert isinstance(rc.normalize_duration_seconds(2), float)
     assert rc.normalize_token_count("", "tokensInput") is None
     assert rc.normalize_duration_seconds(None) is None
+    assert rc.normalize_cost_usd("1.4361") == 1.4361
+    assert rc.normalize_cost_usd(None) is None
     props = validate_and_fix_properties(
         "receptionPassageAnalysis",
-        {"tokensCacheRead": "5", "tokensCacheWrite1h": 7, "durationSeconds": 3}, False
+        {"tokensCacheRead": "5", "tokensCacheWrite1h": 7, "durationSeconds": 3, "costUsd": "2"},
+        False,
     )
-    assert props == {"tokensCacheRead": 5, "tokensCacheWrite1h": 7, "durationSeconds": 3.0}
+    assert props == {"tokensCacheRead": 5, "tokensCacheWrite1h": 7, "durationSeconds": 3.0,
+                     "costUsd": 2.0}
 
 
 @pytest.mark.parametrize(
@@ -225,6 +229,8 @@ def test_cost_fields():
         (rc.normalize_duration_seconds, -0.1),
         (rc.normalize_duration_seconds, "nan"),
         (rc.normalize_duration_seconds, "a minute"),
+        (rc.normalize_cost_usd, -0.01),
+        (rc.normalize_cost_usd, "$1.44"),
     ],
 )
 def test_cost_fields_rejected(normalize, bad):

@@ -25,7 +25,7 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
 
 # Properties stored as floating-point numbers, per label.
 FLOAT_PROPS: dict[str, tuple[str, ...]] = {
-    "receptionPassageAnalysis": ("durationSeconds",),
+    "receptionPassageAnalysis": ("durationSeconds", "costUsd"),
 }
 
 # Properties stored as booleans, per label.

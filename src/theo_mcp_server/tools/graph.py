@@ -1166,6 +1166,10 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 - tokensOutput — output, thinking included (`output_tokens`)
               - durationSeconds — time the analysis took, in seconds, may have a
                 fraction, e.g. 1.1
+              - costUsd — the price of those tokens in US dollars, as the agent's
+                client works it out from its own price list (Claude Code:
+                `total_cost_usd`), e.g. 1.4361; the token counts stay the primary
+                record, since prices change
               short descriptions of the reading the classification rests on:
               - referencePurpose — what the author refers to Scripture for here
               - contextPurpose — what the surrounding argument unit is doing

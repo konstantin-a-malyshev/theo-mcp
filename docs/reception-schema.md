@@ -276,6 +276,7 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `tokensCacheRead` | optional, integer: input tokens read from the cache (API `cache_read_input_tokens`) |
 | `tokensOutput` | optional, integer: output tokens, thinking included (API `output_tokens`) |
 | `durationSeconds` | optional, float: time the analysis took in seconds, e.g. `1.1` |
+| `costUsd` | optional, float: the price of those tokens in US dollars, as the agent's client works it out from its own price list (Claude Code: `total_cost_usd`), e.g. `1.4361`. The token counts stay the primary record: prices change, and the price can be worked out again from them |
 | `referencePurpose` | short: what the author refers to Scripture for here |
 | `contextPurpose` | short: what the surrounding argument unit is doing |
 | `contextQuestion` | short: the implied question the unit answers |

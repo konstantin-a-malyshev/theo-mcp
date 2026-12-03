@@ -174,6 +174,13 @@ def normalize_duration_seconds(value: Any) -> float | None:
     return _non_negative_number(value, "durationSeconds")
 
 
+# The price of those tokens in US dollars, as the agent's client works it out from
+# its own price list (Claude Code: `total_cost_usd`). It depends on that list, so
+# the token counts stay the primary record; this is a convenience next to them.
+def normalize_cost_usd(value: Any) -> float | None:
+    return _non_negative_number(value, "costUsd")
+
+
 # --- passage markup ------------------------------------------------------------
 #
 # The translation of an analysis covers the context as well, so the passage is

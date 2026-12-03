@@ -143,6 +143,7 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "tokensCacheRead",
     "tokensOutput",
     "durationSeconds",
+    "costUsd",                 # the price of those tokens in USD, by the client's price list
     # the reading the classification rests on, each a short description
     "referencePurpose",        # what the author refers to Scripture for
     "contextPurpose",          # what the surrounding unit is for

@@ -576,6 +576,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                     "tokensCacheRead": 98765,
                     "tokensOutput": 2345,
                     "durationSeconds": 1.1,
+                    "costUsd": 1.4361,
                     "referencePurpose": "назвать Христа истинной пищей",
                     "contextPurpose": "лестница наименований Христа",
                     "contextQuestion": "как восходят к Отцу?",
@@ -620,6 +621,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert analysis["tokensCacheRead"] == 98765
         assert analysis["tokensOutput"] == 2345
         assert analysis["durationSeconds"] == 1.1
+        assert analysis["costUsd"] == 1.4361
         assert analysis["receptionPassage"]["caption"] == passage_caption
 
         # the passage shows the analysis as an incoming edge
