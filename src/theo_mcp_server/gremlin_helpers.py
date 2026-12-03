@@ -11,6 +11,7 @@ from mcp.server.session import ServerSession
 from .gremlin_client import AppContext, get_g
 from .schema import LABELS_CANON
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
+from . import reception_classification as rc
 
 # Valid quotation statuses
 VALID_QUOTATION_STATUSES = ["new", "suspended", "processed"]
@@ -36,10 +37,18 @@ backward_reverse_mapping = {
     "isContainedIn" : "contains",
 }
 
+# Names under which incoming edges are *shown* when a vertex is read. Kept apart
+# from `direct_reverse_mapping`, which also decides what the create tools accept
+# in their `relationships` parameter: an analysis is linked to its passage by
+# `create_reception_passage_analysis` alone.
+read_only_reverse_mapping = {
+    "analyzes"      : "isAnalyzedBy",
+}
+
 def reverse_direct_relationship_keys(data: dict[str, Any]) -> dict[str, Any]:
     reversed_dict = {}
     for key, value in data.items():
-        new_key = direct_reverse_mapping.get(key, key)  # Use original key if not in mapping
+        new_key = direct_reverse_mapping.get(key, read_only_reverse_mapping.get(key, key))
         reversed_dict[new_key] = value
     return reversed_dict
 
@@ -798,3 +807,256 @@ def find_reception_passages_by_verse_range(
         "limit": limit,
         "passages": passages,
     }
+
+
+# --- reception passage analyses ----------------------------------------------
+
+ANALYSIS_LABEL = "receptionPassageAnalysis"
+ANALYSIS_EDGE = "analyzes"
+
+# The fields an analysis carries besides the dimensions and its three
+# identifying fields (analyst, analyzedAt, classificationVersion).
+ANALYSIS_EXTRA_PROPS = (
+    "referencePurpose",
+    "contextPurpose",
+    "contextQuestion",
+    "contextAnswer",
+    "contextRejectedAnswer",
+    "strainedDimensions",
+    "opponents",
+    "evidence",
+    "analystNotes",
+)
+# Fields stored as "; "-joined dimension ids and read back as lists.
+_ANALYSIS_DIMENSION_LISTS = ("strainedDimensions", "failedDimensions")
+
+
+def analysis_caption(passage_caption: str, analyzed_at: str) -> str:
+    """The caption of an analysis: its passage and the moment it was made."""
+    return f"{passage_caption} @ {analyzed_at}"
+
+
+def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, str | None]:
+    """The extra fields of an analysis -> stored strings; None or "" clears one."""
+    unknown = set(properties) - set(ANALYSIS_EXTRA_PROPS)
+    if unknown:
+        raise ValueError(
+            f"Unknown analysis properties: {sorted(unknown)}. Allowed: {list(ANALYSIS_EXTRA_PROPS)}. "
+            "Dimensions go into `classification`."
+        )
+    out: dict[str, str | None] = {}
+    for key, raw in properties.items():
+        if key == "strainedDimensions":
+            out[key] = rc.normalize_dimension_list(raw, key)
+        elif raw is None:
+            out[key] = None
+        elif isinstance(raw, (list, tuple)):
+            out[key] = rc.VALUE_SEPARATOR.join(str(v).strip() for v in raw if str(v).strip()) or None
+        else:
+            out[key] = str(raw).strip() or None
+    return out
+
+
+def shape_reception_passage_analysis(vertex: dict[str, Any]) -> dict[str, Any]:
+    """A flat analysis vertex -> the public shape.
+
+    The dimension properties are gathered into `classification`, keyed by the
+    dimension ids the classification file uses, so a caller reads back exactly
+    the shape it wrote. `strainedDimensions` and `failedDimensions` read back as
+    lists.
+    """
+    out = {k: v for k, v in vertex.items() if not rc.is_dimension_property(k)}
+    out["classification"] = rc.classification_view(vertex)
+    for key in _ANALYSIS_DIMENSION_LISTS:
+        stored = vertex.get(key)
+        out[key] = [v.strip() for v in str(stored).split(";") if v.strip()] if stored else []
+    return out
+
+
+def read_reception_passage_analysis(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """Read an analysis with its edges, plus `{internal_id, caption}` of its passage."""
+    analysis = shape_reception_passage_analysis(read_vertex_with_edges(g, id))
+    passages = (
+        g.V(id).out(ANALYSIS_EDGE).has("type", "receptionPassage")
+        .project("internal_id", "caption")
+        .by(T.id)
+        .by(__.coalesce(__.values("caption"), __.constant("")))
+        .toList()
+    )
+    analysis["receptionPassage"] = passages[0] if passages else None
+    return analysis
+
+
+def create_reception_passage_analysis(
+    g: GraphTraversalSource,
+    passage_caption: str,
+    analyst: str,
+    classification_version: str,
+    analyzed_at: str | None = None,
+    classification: dict[str, Any] | None = None,
+    properties: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create an analysis and link it to its passage (`analysis -analyzes-> passage`).
+
+    Everything is validated, and the passage resolved, before the vertex is
+    written, so a bad call leaves no analysis without a passage behind.
+    """
+    passage_id = get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
+    version = rc.normalize_classification_version(classification_version)
+    moment = rc.normalize_analyzed_at(analyzed_at)
+
+    props: dict[str, Any] = {
+        "caption": analysis_caption(passage_caption, moment),
+        "analyzedAt": moment,
+        "analyst": rc.normalize_analyst(analyst),
+        "classificationVersion": version,
+    }
+    dims = {k: v for k, v in rc.normalize_classification(classification or {}).items() if v is not None}
+    extras = _normalize_analysis_extras(properties or {})
+    props.update(dims)
+    props.update({k: v for k, v in extras.items() if v is not None})
+    failed = rc.failed_dimensions(dims)
+    if failed:
+        props["failedDimensions"] = failed
+
+    created = create_vertex(g, ANALYSIS_LABEL, props)["created"]
+    new_id = int(created["internal_id"])
+    create_edge(g, ANALYSIS_EDGE, new_id, passage_id)
+    return read_reception_passage_analysis(g, new_id)
+
+
+def update_reception_passage_analysis(
+    g: GraphTraversalSource,
+    caption: str,
+    classification: dict[str, Any] | None = None,
+    analyst: str | None = None,
+    classification_version: str | None = None,
+    analyzed_at: str | None = None,
+    properties: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Change some fields of an analysis; a None or "" value clears a dimension or extra.
+
+    `failedDimensions` is recomputed from the dimensions the analysis ends up
+    with. A new `analyzedAt` renames the analysis, because the caption carries it.
+    """
+    id = get_unique_vertex_id_by_caption(g, caption, ANALYSIS_LABEL)
+    current = get_vertex_by_id(g, id)
+
+    sets: dict[str, Any] = {}
+    drops: list[str] = []
+
+    if analyst is not None:
+        sets["analyst"] = rc.normalize_analyst(analyst)
+    if classification_version is not None:
+        sets["classificationVersion"] = rc.normalize_classification_version(classification_version)
+    if analyzed_at is not None and str(analyzed_at).strip():
+        moment = rc.normalize_analyzed_at(analyzed_at)
+        if moment != current.get("analyzedAt"):
+            sets["analyzedAt"] = moment
+            passage_captions = g.V(id).out(ANALYSIS_EDGE).values("caption").toList()
+            if not passage_captions:
+                raise ValueError(f"Analysis {caption!r} is linked to no receptionPassage")
+            new_caption = analysis_caption(passage_captions[0], moment)
+            if is_vertex_existing_by_caption(g, new_caption, ANALYSIS_LABEL):
+                raise ValueError(f"Vertex already exists: label={ANALYSIS_LABEL} caption={new_caption}")
+            sets["caption"] = new_caption
+
+    changed_dims = rc.normalize_classification(classification or {})
+    for key, value in {**changed_dims, **_normalize_analysis_extras(properties or {})}.items():
+        if value is None:
+            if key in current:
+                drops.append(key)
+        else:
+            sets[key] = value
+
+    if changed_dims:
+        merged = {k: v for k, v in current.items() if rc.is_dimension_property(k)}
+        merged.update(changed_dims)
+        failed = rc.failed_dimensions({k: v for k, v in merged.items() if v is not None})
+        if failed and failed != current.get("failedDimensions"):
+            sets["failedDimensions"] = failed
+        elif not failed and "failedDimensions" in current:
+            drops.append("failedDimensions")
+
+    if not sets and not drops:
+        raise ValueError("Nothing to update")
+
+    sets = validate_and_fix_properties(ANALYSIS_LABEL, sets, require_required=False)
+    if sets:
+        t = g.V(id)
+        for k, v in sets.items():
+            t = t.property(k, v)
+        t.iterate()
+    if drops:
+        g.V(id).properties(*drops).drop().iterate()
+    return read_reception_passage_analysis(g, id)
+
+
+def list_reception_passage_analyses(
+    g: GraphTraversalSource,
+    passage_caption: str | None = None,
+    analyst: str | None = None,
+    classification_version: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+    with_failures: bool | None = None,
+) -> dict[str, Any]:
+    """Analyses, newest first, optionally of one passage, by analyst or version.
+
+    `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
+    a family of analysts. `with_failures` keeps only the analyses where some
+    dimension carries a failure marker (True) or none does (False). `total`
+    counts all matches, not just the page.
+    """
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    passage_id = (
+        get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
+        if passage_caption else None
+    )
+
+    def matches() -> Any:
+        if passage_id is not None:
+            t = g.V(passage_id).in_(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL)
+        else:
+            t = g.V().has("type", ANALYSIS_LABEL)
+        if classification_version:
+            t = t.has("classificationVersion", classification_version.strip())
+        if analyst:
+            t = t.has("analyst", TextP.containing(analyst))
+        if with_failures is True:
+            t = t.has("failedDimensions")
+        elif with_failures is False:
+            t = t.hasNot("failedDimensions")
+        return t
+
+    total = int(matches().count().next())
+    rows = (
+        matches()
+        .order()
+        .by(__.coalesce(__.values("analyzedAt"), __.constant("")), Order.desc)
+        .by(T.id, Order.asc)
+        .range_(offset, offset + limit)
+        .project("properties", "receptionPassage")
+        .by(__.valueMap(True))
+        .by(
+            __.coalesce(
+                __.out(ANALYSIS_EDGE).has("type", "receptionPassage")
+                .project("internal_id", "caption")
+                .by(T.id)
+                .by(__.coalesce(__.values("caption"), __.constant(""))),
+                __.constant(None),
+            )
+        )
+        .toList()
+    )
+
+    analyses = []
+    for row in rows:
+        analysis = shape_reception_passage_analysis(flatten_value_map(row["properties"]))
+        analysis["receptionPassage"] = row["receptionPassage"]
+        analyses.append(analysis)
+    return {"total": total, "offset": offset, "limit": limit, "analyses": analyses}

@@ -16,6 +16,8 @@ LABELS_CANON: dict[str, str] = {
     "receptionWork": "receptionWork",
     "receptionpassage": "receptionPassage",
     "receptionPassage": "receptionPassage",
+    "receptionpassageanalysis": "receptionPassageAnalysis",
+    "receptionPassageAnalysis": "receptionPassageAnalysis",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -27,6 +29,7 @@ ALLOWED_EDGE_LABELS: set[str] = {
     "isParallelTo",
     "next",
     "writtenBy",
+    "analyzes",
 }
 
 # A pre-critical work that receives Scripture (patristic, rabbinic, medieval …).
@@ -112,6 +115,38 @@ PERSON_PROPS: set[str] = {
     "sourceUrl",
 }
 
+# The result of classifying one receptionPassage against the classification of
+# reception passages (theo-research, `classifications/reception-passages.md`):
+# `receptionPassageAnalysis -analyzes-> receptionPassage`. A passage may have
+# several analyses — by different analysts, under different versions. Besides
+# these fixed fields, an analysis carries one property per classification
+# dimension (`R.wording` -> `rWording`). The dimensions are not listed here: the
+# classification changes often, so any property of that form is accepted
+# (`is_dimension_property` in `reception_classification.py`).
+RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
+    "caption",
+    "analyzedAt",
+    "analyst",
+    "classificationVersion",
+    # the reading the classification rests on, each a short description
+    "referencePurpose",        # what the author refers to Scripture for
+    "contextPurpose",          # what the surrounding unit is for
+    "contextQuestion",         # the implied question the unit answers
+    "contextAnswer",           # the unit's answer to it
+    "contextRejectedAnswer",   # the implied alternative answer the unit refutes
+    # dimensions whose value fits only with strain (~); a dimension the analyst
+    # could not apply carries a failure marker instead (`!no-fit`, ...)
+    "strainedDimensions",
+    # dimensions carrying a failure marker, kept by the server for querying
+    "failedDimensions",
+    # individual opponents, which the classification itself does not list
+    "opponents",
+    # the lines and words each value rests on
+    "evidence",
+    # the analyst's own remarks, including on dimensions that need rework
+    "analystNotes",
+}
+
 ALLOWED_PROPS: dict[str, set[str]] = {
     "notion": {"caption", "description", "quotation"},
     "person": PERSON_PROPS,
@@ -122,6 +157,7 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "verseGroup": {"caption"},
     "receptionWork": RECEPTION_WORK_PROPS,
     "receptionPassage": RECEPTION_PASSAGE_PROPS,
+    "receptionPassageAnalysis": RECEPTION_PASSAGE_ANALYSIS_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
@@ -134,6 +170,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "verseGroup": {"caption"},
     "receptionWork": {"caption"},
     "receptionPassage": {"caption"},
+    "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
 }
 
 # Values accepted by the controlled-vocabulary properties of receptionPassage.

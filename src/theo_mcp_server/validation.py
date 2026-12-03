@@ -9,6 +9,7 @@ from .schema import (
     RECEPTION_PASSAGE_ENUMS,
     REQUIRED_PROPS,
 )
+from .reception_classification import is_dimension_property
 
 # Properties stored as integers, per label.
 INT_PROPS: dict[str, tuple[str, ...]] = {
@@ -61,6 +62,9 @@ def validate_and_fix_properties(label: str, props: dict[str, Any], require_requi
     required = REQUIRED_PROPS[label]
 
     unknown = set(props.keys()) - allowed
+    if label == "receptionPassageAnalysis":
+        # one property per classification dimension, whatever the classification has
+        unknown = {k for k in unknown if not is_dimension_property(k)}
     if unknown:
         raise ValueError(f"Unknown properties for label '{label}': {sorted(unknown)}. Allowed: {sorted(allowed)}")
 

@@ -540,6 +540,137 @@ async def test_reception_work_and_passage(mcp_session):
         assert delete_result.structuredContent["deleted"] is True
 
 
+@pytest.mark.anyio
+async def test_reception_passage_analysis_lifecycle(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    passage_caption = f"test_analysis_PASSAGE_{timestamp}"
+    analyst = "ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@test"
+    await mcp_session.call_tool("create_reception_passage", {"caption": passage_caption})
+
+    caption = None
+    try:
+        created = await mcp_session.call_tool(
+            "create_reception_passage_analysis",
+            {
+                "passageCaption": passage_caption,
+                "analyst": analyst,
+                "classificationVersion": "0.4",
+                "analyzedAt": "2026-12-03T17:05:00+03:00",
+                "classification": {
+                    "R.wording": "recast",
+                    "R.function": ["naming", "proof"],
+                    "C.purpose": ["exegesis", "polemic"],
+                    "C.worship-type": "n/a",
+                    "C.argument": "!no-fit",
+                    "C.stance": "!undecided[assertive, hedged]",
+                    "C.not-in-any-version": "brand-new-value",
+                },
+                "properties": {
+                    "referencePurpose": "назвать Христа истинной пищей",
+                    "contextPurpose": "лестница наименований Христа",
+                    "contextQuestion": "как восходят к Отцу?",
+                    "contextAnswer": "через ступени-наименования Сына",
+                    "contextRejectedAnswer": "к Отцу можно прийти минуя Сына",
+                    "strainedDimensions": ["R.function"],
+                    "opponents": ["gnostics: Heracleon"],
+                    "evidence": "R.wording: 305.30",
+                    "analystNotes": "C.argument: no value for a ladder of names",
+                },
+            },
+        )
+        assert not created.isError, created.content
+        analysis = created.structuredContent
+        caption = analysis["caption"]
+        assert caption == f"{passage_caption} @ 2026-12-03T14:05:00Z"
+        assert analysis["label"] == "receptionPassageAnalysis"
+        assert analysis["analyzedAt"] == "2026-12-03T14:05:00Z"
+        assert analysis["analyst"] == analyst
+        assert analysis["classification"] == {
+            "R.function": ["naming", "proof"],
+            "R.wording": ["recast"],
+            "C.argument": ["!no-fit"],
+            "C.not-in-any-version": ["brand-new-value"],
+            "C.purpose": ["exegesis", "polemic"],
+            "C.stance": ["!undecided[assertive|hedged]"],
+            "C.worship-type": ["n/a"],
+        }
+        assert "rWording" not in analysis
+        assert analysis["failedDimensions"] == ["C.argument", "C.stance"]
+        assert analysis["strainedDimensions"] == ["R.function"]
+        assert analysis["contextRejectedAnswer"] == "к Отцу можно прийти минуя Сына"
+        assert analysis["analystNotes"].startswith("C.argument")
+        assert analysis["opponents"] == "gnostics: Heracleon"
+        assert analysis["receptionPassage"]["caption"] == passage_caption
+
+        # the passage shows the analysis as an incoming edge
+        passage = (await mcp_session.call_tool(
+            "get_reception_passage_by_caption", {"caption": passage_caption}
+        )).structuredContent
+        assert [e["caption"] for e in passage["relationships"]["isAnalyzedBy"]] == [caption]
+
+        bad = await mcp_session.call_tool(
+            "create_reception_passage_analysis",
+            {
+                "passageCaption": passage_caption,
+                "analyst": analyst,
+                "classificationVersion": "0.4",
+                "classification": {"R.wording": "Word For Word"},
+            },
+        )
+        assert bad.isError
+
+        updated = (await mcp_session.call_tool(
+            "update_reception_passage_analysis",
+            {
+                "caption": caption,
+                "classification": {"R.wording": "verbatim", "C.worship-type": None, "C.argument": "exposition"},
+                "properties": {"strainedDimensions": None, "contextPurpose": "checked"},
+                "analyzedAt": "2026-12-03T15:00:00Z",
+            },
+        )).structuredContent
+        caption = updated["caption"]
+        assert caption == f"{passage_caption} @ 2026-12-03T15:00:00Z"
+        assert updated["classification"]["R.wording"] == ["verbatim"]
+        assert "C.worship-type" not in updated["classification"]
+        assert updated["strainedDimensions"] == []
+        assert updated["failedDimensions"] == ["C.stance"]
+        assert updated["contextPurpose"] == "checked"
+
+        listed = (await mcp_session.call_tool(
+            "get_reception_passage_analyses", {"passageCaption": passage_caption}
+        )).structuredContent
+        assert listed["total"] == 1
+        assert listed["analyses"][0]["caption"] == caption
+        assert listed["analyses"][0]["receptionPassage"]["caption"] == passage_caption
+
+        by_analyst = (await mcp_session.call_tool(
+            "get_reception_passage_analyses",
+            {"analyst": "skill=refine-reception-classification@test", "classificationVersion": "0.4"},
+        )).structuredContent
+        assert caption in {a["caption"] for a in by_analyst["analyses"]}
+
+        for with_failures, expected in ((True, 1), (False, 0)):
+            filtered = (await mcp_session.call_tool(
+                "get_reception_passage_analyses",
+                {"passageCaption": passage_caption, "withFailures": with_failures},
+            )).structuredContent
+            assert filtered["total"] == expected
+
+        got = (await mcp_session.call_tool(
+            "get_reception_passage_analysis_by_caption", {"caption": caption}
+        )).structuredContent
+        assert got["classification"]["R.function"] == ["naming", "proof"]
+    finally:
+        if caption:
+            deleted = await mcp_session.call_tool(
+                "delete_reception_passage_analysis_by_caption", {"caption": caption}
+            )
+            assert deleted.structuredContent["deleted"] is True
+        await mcp_session.call_tool(
+            "delete_reception_passage_by_caption", {"caption": passage_caption}
+        )
+
+
 async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
     """Page through get_reception_works and return the captions it yields."""
     captions = []

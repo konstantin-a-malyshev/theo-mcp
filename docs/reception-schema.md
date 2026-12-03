@@ -1,4 +1,4 @@
-# Reception types: `receptionWork` and `receptionPassage`
+# Reception types: `receptionWork`, `receptionPassage`, `receptionPassageAnalysis`
 
 Two vertex types for the pre-critical reception of Scripture: a work that receives
 Scripture (patristic, rabbinic, medieval — any author read as a witness of
@@ -240,6 +240,107 @@ separate `translation` vertex becomes the honest model.
 | `attributedTo` | str | `quoted_author` (515 rows) — the earlier author this passage is reported to quote; the chains of transmission |
 | `source` / `sourceId` | str | `biblindex` / `quotation_id` |
 | `note` | str | `description` (4%) |
+
+## `receptionPassageAnalysis`
+
+The result of classifying one `receptionPassage` against the classification of
+reception passages, which lives in theo-research
+(`classifications/reception-passages.md`) and is applied by its
+`refine-reception-classification` skill.
+
+```
+receptionPassageAnalysis -analyzes-> receptionPassage
+```
+
+A passage may carry any number of analyses: by different analysts, under
+different versions of the classification. An analysis is a record of one act of
+classification, so a re-analysis is a new vertex, never an overwrite; the update
+tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
+`delete_..._by_caption` `reception_passage_analysis`, and
+`get_reception_passage_analyses` (by passage, analyst, version).
+
+| Property | Meaning |
+|---|---|
+| `caption` | `<passage caption> @ <analyzedAt>`, made by the server |
+| `analyzedAt` | when the analysis was made: ISO 8601 in UTC to the second, `2026-12-03T14:05:00Z`. Input may carry any offset; a time without a zone is refused |
+| `analyst` | who made it (format below) |
+| `classificationVersion` | the version of the classification applied, `0.4` |
+| one property per dimension | `R.wording` → `rWording`, `C.opponent-identified-by` → `cOpponentIdentifiedBy` |
+| `referencePurpose` | short: what the author refers to Scripture for here |
+| `contextPurpose` | short: what the surrounding argument unit is doing |
+| `contextQuestion` | short: the implied question the unit answers |
+| `contextAnswer` | short: the unit's answer to it |
+| `contextRejectedAnswer` | short: the implied alternative answer the unit refutes |
+| `strainedDimensions` | dimension ids whose value fits only with strain (`~` in the skill) |
+| `opponents` | the individual opponents, `<family or kind>: <name>`, `"; "`-separated — the classification records only families and leaves the persons to the analysis |
+| `evidence` | the lines and words each value rests on, one line per dimension |
+| `analystNotes` | the analyst's own remarks: why a dimension failed, which dimensions or values should be reworked, doubts about the text |
+
+The five reading fields are the skill's "Прочтение" (the purpose of the
+reference and of its context; Gadamer's question, answer and rejected
+alternative), stored apart so that they can be read and compared across
+passages without parsing free text.
+
+**Dimension values.** A dimension holds one value id or several, joined with
+`"; "` *in the order given*, because the first is the main one — a
+multi-valued property would lose that order (and the backup sorts
+multi-valued properties). `n/a` means the dimension's `Applies when` failed; an
+empty dimension means it was not decided. The tools take dimensions keyed by
+their classification ids (`{"R.wording": "recast", "R.function": ["naming",
+"proof"]}`) and return every dimension as a list, R before C, alphabetically.
+
+**Failure markers.** Any dimension can record that the analyst could not apply
+it, with a marker in place of a value:
+
+| Marker | Meaning |
+|---|---|
+| `!no-fit` | the dimension applies, but the classification lacks a value that fits (`✗`) |
+| `!undecided[a\|b]` | the analyst could not choose between the values listed, at least two |
+| `!ill-posed` | the question or the definitions of the dimension do not work for this passage |
+| `!insufficient-text` | the text at hand — cut context, unlocated or damaged passage — does not allow a decision |
+
+Markers may follow values, at most one of each kind:
+`exegesis; !undecided[polemic|doctrinal]`. A candidate of `!undecided` cannot be
+assigned at the same time, and `n/a` stands alone. The `!` prefix keeps markers
+apart from value ids, which are kebab-case.
+
+The server keeps `failedDimensions`, the ids of the dimensions carrying a
+marker, as a property of its own, recomputed on every change of the
+dimensions; `get_reception_passage_analyses(withFailures=true)` selects the
+analyses that have one. The reason for a failure goes into `analystNotes`: together they
+are the material for the next revision of the classification.
+
+**Analyst.** One reference field, not split, in one of two forms:
+
+- `human:<name>` — `human:Jane Doe`;
+- `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>]` —
+  `ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95`.
+  The model id is the exact one, version included. Skills carry no version
+  number, so the skill version is the short git commit of the skill's folder
+  (`git log -1 --format=%h -- skills/refine-reception-classification`), with
+  `+dirty` appended if the skill had uncommitted changes. Leave out `skill=` when
+  no skill drove the analysis.
+
+The `; key=value` form keeps the field readable and lets
+`get_reception_passage_analyses(analyst="model=claude-opus-5-5")` pick out a
+family of analysts by substring.
+
+**The server trusts the analyst.** The classification changes often —
+dimensions and values come and go — so the server neither keeps a copy of it
+nor reads the file. It trusts the analyst to have applied the version named in
+`classificationVersion` and checks only the form of what arrives: dimension ids
+`R.<kebab-case>` / `C.<kebab-case>`, value ids in kebab-case, the failure
+markers above. Whether a value exists in that version, and whether a dimension
+takes one value or several, is not checked. A new dimension needs no change to
+the server: any property of the dimension form (`[rc]` followed by capitalised
+parts, `rNewThing`) is accepted on this type, and the property name maps back to
+the dimension id, so analyses of every version read back in full.
+
+Once the classification settles, the plan is to give it a strict,
+machine-readable schema (YAML) and validate against that.
+
+Analyses are made by hand or by an agent and no import rebuilds them, so the
+graph backup exports them, `analyzes` edges included.
 
 ## Before a bulk import
 

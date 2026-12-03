@@ -30,7 +30,13 @@ from ..gremlin_helpers import (
     flatten_value_map,
     update_vertex_properties_by_caption,
     validate_quotation_status,
+    ANALYSIS_LABEL,
+    create_reception_passage_analysis as create_analysis,
+    read_reception_passage_analysis,
+    update_reception_passage_analysis as update_analysis,
+    list_reception_passage_analyses,
 )
+from .. import reception_classification as rc
 from ..validation import normalize_edge_label, normalize_label, validate_and_fix_properties
 from theo_mcp_server import gremlin_helpers
 
@@ -1099,6 +1105,179 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return list_reception_works(g, hasCorpusPath, offset, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    _marker_lines = "\n".join(
+        f"              {marker} — {meaning}" for marker, meaning in rc.FAILURE_MARKERS.items()
+    )
+
+    @mcp.tool(description=f"""
+            Record the result of classifying one receptionPassage against the
+            classification of reception passages (theo-research,
+            `classifications/reception-passages.md`). Creates a
+            receptionPassageAnalysis vertex linked `analyzes` -> the passage. A passage
+            may have any number of analyses; a re-analysis (another analyst, another
+            classification version) is a new analysis, not an update.
+
+            Required:
+            - passageCaption — exact caption of the receptionPassage
+            - analyst — who made the analysis, in one of two forms:
+              `human:<name>`, e.g. "human:Jane Doe"
+              `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>]`, e.g.
+              "ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95".
+              The model id is the exact one, with its version. The skill version is the
+              short git commit of the skill's folder in its repository
+              (`git log -1 --format=%h -- <skill folder>`), with "+dirty" appended
+              when the skill has uncommitted changes.
+            - classificationVersion — the version the passage was classified under, e.g. "0.4"
+
+            Optional:
+            - analyzedAt — ISO 8601 with a time zone, e.g. "2026-12-03T14:05:00Z" or
+              "2026-12-03T17:05:00+03:00"; stored in UTC to the second. Default: now.
+            - classification — {{dimension id: value or list of values}}, with the dimension
+              and value ids exactly as the classification file of that version has them,
+              e.g. {{"R.wording": "recast", "R.function": ["naming", "proof"]}}. In a list
+              the first value is the main one. "n/a" marks a dimension whose
+              `Applies when` condition failed.
+              When the analyst could not apply a dimension, it takes a failure marker
+              instead of a value:
+{_marker_lines}
+              Markers may follow values, at most one of each kind, e.g.
+              ["exegesis", "!undecided[polemic|doctrinal]"].
+              Explain each failure in `analystNotes`.
+            - properties — short descriptions of the reading the classification rests on:
+              - referencePurpose — what the author refers to Scripture for here
+              - contextPurpose — what the surrounding argument unit is doing
+              - contextQuestion — the implied question the unit answers
+              - contextAnswer — the unit's answer to that question
+              - contextRejectedAnswer — the implied alternative answer the unit refutes
+              and the rest of the analysis:
+              - strainedDimensions — dimension ids whose value fits only with strain (~)
+              - opponents — the individual opponents, "; "-separated, each as
+                "<family or kind>: <name>", e.g. "anomoeans: Eunomius; arians: Arius"
+              - evidence — what each value rests on: lines and words, one line per
+                dimension, e.g. "R.wording: 305.30 «φάγωμεν αὐτοῦ τῆς σαρκός»"
+              - analystNotes — the analyst's own remarks: why a dimension failed, which
+                dimensions or values should be reworked, doubts about the text
+
+            The server does not know the classification and trusts the analyst to have
+            applied the version named in `classificationVersion`: it checks only the form
+            of what it gets — dimension ids R.<kebab-case> / C.<kebab-case>, value ids in
+            kebab-case, the markers above. Whether a value exists in that version, and
+            whether a dimension takes one value or several, is not checked.
+            Every dimension reads back as a list. The result lists the dimensions with
+            a failure marker in `failedDimensions`.
+            The caption is made from the passage caption and analyzedAt:
+            "<passage caption> @ <analyzedAt>".
+        """)
+    def create_reception_passage_analysis(
+        ctx: Context[ServerSession, AppContext],
+        passageCaption: str,
+        analyst: str,
+        classificationVersion: str,
+        classification: dict[str, str | list[str]] | None = None,
+        analyzedAt: str | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            g = get_g(ctx)
+            return create_analysis(
+                g, passageCaption, analyst, classificationVersion, analyzedAt,
+                classification, properties,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_reception_passage_analysis_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Get a reception passage analysis by caption ("<passage caption> @ <analyzedAt>").
+
+        `classification` holds the dimensions keyed by dimension id; `receptionPassage`
+        is {internal_id, caption} of the analysed passage. To find the analyses of a
+        passage, use `get_reception_passage_analyses` with `passageCaption`.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, ANALYSIS_LABEL)
+            return read_reception_passage_analysis(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_reception_passage_analysis(
+        ctx: Context[ServerSession, AppContext],
+        caption: str,
+        classification: dict[str, str | list[str] | None] | None = None,
+        analyst: str | None = None,
+        classificationVersion: str | None = None,
+        analyzedAt: str | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Correct a reception passage analysis, found by caption.
+
+        Only what is passed changes. In `classification` and `properties`, a null or
+        empty value clears that dimension or field. The formats are those of
+        `create_reception_passage_analysis`. `failedDimensions` follows the
+        dimensions. A new `analyzedAt` also changes the caption.
+
+        A classification under another version, or by another analyst, is a new
+        analysis: create it instead of overwriting this one.
+        """
+        try:
+            g = get_g(ctx)
+            return update_analysis(
+                g, caption, classification, analyst, classificationVersion, analyzedAt, properties
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_reception_passage_analysis_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """Delete a reception passage analysis by caption. The passage itself stays."""
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, ANALYSIS_LABEL)
+            return delete_vertex_by_id(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_reception_passage_analyses(
+        ctx: Context[ServerSession, AppContext],
+        passageCaption: str | None = None,
+        analyst: str | None = None,
+        classificationVersion: str | None = None,
+        withFailures: bool | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """
+        List reception passage analyses, newest first: `offset` skipped, at most
+        `limit` returned; `total` counts all matches.
+
+        Filters, all optional:
+        - passageCaption — only the analyses of that receptionPassage
+        - analyst — substring of the analyst, e.g. "human:" or "model=claude-opus-5-5"
+        - classificationVersion — exact version, e.g. "0.4"
+        - withFailures — true: only analyses where some dimension carries a failure
+          marker (`!no-fit`, `!undecided[...]`, `!ill-posed`, `!insufficient-text`);
+          false: only analyses without one. Read `failedDimensions` and
+          `analystNotes` to see what failed and why.
+        """
+        try:
+            g = get_g(ctx)
+            return list_reception_passage_analyses(
+                g, passageCaption, analyst, classificationVersion, offset, limit, withFailures
+            )
         except Exception:
             raise ToolError(traceback.format_exc())
 
