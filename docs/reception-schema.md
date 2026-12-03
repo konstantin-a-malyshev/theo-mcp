@@ -270,7 +270,11 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `textPassage` | the text of the passage with its reference to Scripture |
 | `textAfter` | the text following the passage, for context |
 | `translationEn` | one English translation of the three texts above, the passage marked off as `▶ … ◀` |
-| `tokensUsed` | optional, integer: tokens spent on the analysis |
+| `tokensInput` | optional, integer: input tokens read without the cache (API `input_tokens`) |
+| `tokensCacheWrite5m` | optional, integer: input tokens written to the cache for 5 minutes (API `cache_creation.ephemeral_5m_input_tokens`) |
+| `tokensCacheWrite1h` | optional, integer: input tokens written to the cache for 1 hour (API `cache_creation.ephemeral_1h_input_tokens`) |
+| `tokensCacheRead` | optional, integer: input tokens read from the cache (API `cache_read_input_tokens`) |
+| `tokensOutput` | optional, integer: output tokens, thinking included (API `output_tokens`) |
 | `durationSeconds` | optional, float: time the analysis took in seconds, e.g. `1.1` |
 | `referencePurpose` | short: what the author refers to Scripture for here |
 | `contextPurpose` | short: what the surrounding argument unit is doing |
@@ -288,6 +292,11 @@ analysis, not to the passage (whose `textOriginal` and `textEn` stay as they
 are). All four are optional. `translationEn` must contain exactly one non-empty
 `▶ … ◀` pair: easy to see in plain text, and unlike brackets not among the
 editorial signs of text editions.
+
+The tokens are recorded by kind, not as one total, because each kind is priced
+differently (a cache read costs a fraction of plain input, a 1-hour cache write
+more than a 5-minute one, output most of all); the price of an analysis is then
+the sum of each count times its rate for the model named in `analyst`.
 
 The five reading fields are the skill's "Прочтение" (the purpose of the
 reference and of its context; Gadamer's question, answer and rejected

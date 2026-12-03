@@ -570,7 +570,11 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                     "textPassage": "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)",
                     "textAfter": "τὰ μετὰ ταῦτα",
                     "translationEn": "What precedes. ▶ \"Let us eat of his flesh\" (Jn 6:53) ◀ What follows.",
-                    "tokensUsed": 12345,
+                    "tokensInput": 12,
+                    "tokensCacheWrite5m": 0,
+                    "tokensCacheWrite1h": 3456,
+                    "tokensCacheRead": 98765,
+                    "tokensOutput": 2345,
                     "durationSeconds": 1.1,
                     "referencePurpose": "назвать Христа истинной пищей",
                     "contextPurpose": "лестница наименований Христа",
@@ -610,7 +614,11 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert analysis["textPassage"] == "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)"
         assert analysis["textAfter"] == "τὰ μετὰ ταῦτα"
         assert "▶" in analysis["translationEn"]
-        assert analysis["tokensUsed"] == 12345
+        assert analysis["tokensInput"] == 12
+        assert analysis["tokensCacheWrite5m"] == 0
+        assert analysis["tokensCacheWrite1h"] == 3456
+        assert analysis["tokensCacheRead"] == 98765
+        assert analysis["tokensOutput"] == 2345
         assert analysis["durationSeconds"] == 1.1
         assert analysis["receptionPassage"]["caption"] == passage_caption
 

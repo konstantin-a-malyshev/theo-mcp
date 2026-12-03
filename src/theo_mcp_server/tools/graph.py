@@ -1154,7 +1154,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 textAfter together, with the passage itself marked off by exactly one
                 pair of signs: "…before ▶ the passage ◀ after…"
               what the analysis cost (leave out what was not measured, do not estimate):
-              - tokensUsed — tokens spent on the analysis, a whole number
+              - tokens spent on the analysis, by kind, each a whole number, as the
+                `usage` of the Anthropic API reports them (each kind is priced
+                differently):
+                - tokensInput — input read without the cache (`input_tokens`)
+                - tokensCacheWrite5m — input written to the cache for 5 minutes
+                  (`cache_creation.ephemeral_5m_input_tokens`)
+                - tokensCacheWrite1h — input written to the cache for 1 hour
+                  (`cache_creation.ephemeral_1h_input_tokens`)
+                - tokensCacheRead — input read from the cache (`cache_read_input_tokens`)
+                - tokensOutput — output, thinking included (`output_tokens`)
               - durationSeconds — time the analysis took, in seconds, may have a
                 fraction, e.g. 1.1
               short descriptions of the reading the classification rests on:

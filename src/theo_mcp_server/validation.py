@@ -17,7 +17,10 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
     "quotation": ("importIndex",),
     "receptionWork": ("dateNotBefore", "dateNotAfter"),
     "receptionPassage": ("pageStart", "pageEnd", "lineStart", "lineEnd"),
-    "receptionPassageAnalysis": ("tokensUsed",),
+    "receptionPassageAnalysis": (
+        "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
+        "tokensOutput",
+    ),
 }
 
 # Properties stored as floating-point numbers, per label.

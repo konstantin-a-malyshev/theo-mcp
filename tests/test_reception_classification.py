@@ -203,24 +203,25 @@ def test_normalize_classification_version():
 
 
 def test_cost_fields():
-    assert rc.normalize_tokens_used("1200") == 1200
-    assert rc.normalize_tokens_used(0) == 0
+    assert rc.normalize_token_count("1200", "tokensOutput") == 1200
+    assert rc.normalize_token_count(0, "tokensCacheRead") == 0
     assert rc.normalize_duration_seconds("1.1") == 1.1
     assert isinstance(rc.normalize_duration_seconds(2), float)
-    assert rc.normalize_tokens_used("") is None
+    assert rc.normalize_token_count("", "tokensInput") is None
     assert rc.normalize_duration_seconds(None) is None
     props = validate_and_fix_properties(
-        "receptionPassageAnalysis", {"tokensUsed": "5", "durationSeconds": 3}, False
+        "receptionPassageAnalysis",
+        {"tokensCacheRead": "5", "tokensCacheWrite1h": 7, "durationSeconds": 3}, False
     )
-    assert props == {"tokensUsed": 5, "durationSeconds": 3.0}
+    assert props == {"tokensCacheRead": 5, "tokensCacheWrite1h": 7, "durationSeconds": 3.0}
 
 
 @pytest.mark.parametrize(
     "normalize, bad",
     [
-        (rc.normalize_tokens_used, 1.5),
-        (rc.normalize_tokens_used, -1),
-        (rc.normalize_tokens_used, True),
+        (lambda v: rc.normalize_token_count(v, "tokensOutput"), 1.5),
+        (lambda v: rc.normalize_token_count(v, "tokensOutput"), -1),
+        (lambda v: rc.normalize_token_count(v, "tokensOutput"), True),
         (rc.normalize_duration_seconds, -0.1),
         (rc.normalize_duration_seconds, "nan"),
         (rc.normalize_duration_seconds, "a minute"),

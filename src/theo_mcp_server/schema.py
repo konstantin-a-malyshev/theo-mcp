@@ -135,8 +135,13 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "textPassage",
     "textAfter",
     "translationEn",
-    # what the analysis cost: tokens spent and seconds taken
-    "tokensUsed",
+    # what the analysis cost: tokens spent, by kind (each kind is priced
+    # differently; see TOKEN_FIELDS in reception_classification.py), and seconds taken
+    "tokensInput",
+    "tokensCacheWrite5m",
+    "tokensCacheWrite1h",
+    "tokensCacheRead",
+    "tokensOutput",
     "durationSeconds",
     # the reading the classification rests on, each a short description
     "referencePurpose",        # what the author refers to Scripture for

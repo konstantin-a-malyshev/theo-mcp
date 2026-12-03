@@ -148,12 +148,25 @@ def _non_negative_number(value: Any, field: str) -> float | None:
     return number
 
 
-def normalize_tokens_used(value: Any) -> int | None:
-    number = _non_negative_number(value, "tokensUsed")
+# Tokens are recorded by kind, because each kind is priced differently: the
+# fields follow the `usage` of the Anthropic API (input_tokens,
+# cache_creation.ephemeral_5m_input_tokens / ephemeral_1h_input_tokens,
+# cache_read_input_tokens, output_tokens).
+TOKEN_FIELDS = (
+    "tokensInput",          # input read without the cache
+    "tokensCacheWrite5m",   # input written to the cache with a 5-minute lifetime
+    "tokensCacheWrite1h",   # input written to the cache with a 1-hour lifetime
+    "tokensCacheRead",      # input read from the cache
+    "tokensOutput",         # output, thinking included
+)
+
+
+def normalize_token_count(value: Any, field: str) -> int | None:
+    number = _non_negative_number(value, field)
     if number is None:
         return None
     if not number.is_integer():
-        raise ValueError(f"tokensUsed must be a whole number, got {value!r}")
+        raise ValueError(f"{field} must be a whole number, got {value!r}")
     return int(number)
 
 

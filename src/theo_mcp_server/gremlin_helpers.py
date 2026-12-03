@@ -821,7 +821,7 @@ ANALYSIS_EXTRA_PROPS = (
     "textPassage",
     "textAfter",
     "translationEn",
-    "tokensUsed",
+    *rc.TOKEN_FIELDS,
     "durationSeconds",
     "referencePurpose",
     "contextPurpose",
@@ -845,7 +845,7 @@ def analysis_caption(passage_caption: str, analyzed_at: str) -> str:
 def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
     """The extra fields of an analysis -> stored values; None or "" clears one.
 
-    `tokensUsed` and `durationSeconds` are stored as numbers, the rest as strings.
+    The token counts and `durationSeconds` are stored as numbers, the rest as strings.
     """
     unknown = set(properties) - set(ANALYSIS_EXTRA_PROPS)
     if unknown:
@@ -855,8 +855,8 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
         )
     out: dict[str, Any] = {}
     for key, raw in properties.items():
-        if key == "tokensUsed":
-            out[key] = rc.normalize_tokens_used(raw)
+        if key in rc.TOKEN_FIELDS:
+            out[key] = rc.normalize_token_count(raw, key)
         elif key == "durationSeconds":
             out[key] = rc.normalize_duration_seconds(raw)
         elif key == "strainedDimensions":
