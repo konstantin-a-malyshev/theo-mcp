@@ -128,6 +128,16 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "analyzedAt",
     "analyst",
     "classificationVersion",
+    # the text the analysis was made on: the passage with its Scripture reference,
+    # what surrounds it, and one English translation of all three in which
+    # ▶ … ◀ marks off the passage itself
+    "textBefore",
+    "textPassage",
+    "textAfter",
+    "translationEn",
+    # what the analysis cost: tokens spent and seconds taken
+    "tokensUsed",
+    "durationSeconds",
     # the reading the classification rests on, each a short description
     "referencePurpose",        # what the author refers to Scripture for
     "contextPurpose",          # what the surrounding unit is for

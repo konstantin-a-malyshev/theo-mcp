@@ -202,6 +202,55 @@ def test_normalize_classification_version():
         rc.normalize_classification_version("v0.4")
 
 
+def test_cost_fields():
+    assert rc.normalize_tokens_used("1200") == 1200
+    assert rc.normalize_tokens_used(0) == 0
+    assert rc.normalize_duration_seconds("1.1") == 1.1
+    assert isinstance(rc.normalize_duration_seconds(2), float)
+    assert rc.normalize_tokens_used("") is None
+    assert rc.normalize_duration_seconds(None) is None
+    props = validate_and_fix_properties(
+        "receptionPassageAnalysis", {"tokensUsed": "5", "durationSeconds": 3}, False
+    )
+    assert props == {"tokensUsed": 5, "durationSeconds": 3.0}
+
+
+@pytest.mark.parametrize(
+    "normalize, bad",
+    [
+        (rc.normalize_tokens_used, 1.5),
+        (rc.normalize_tokens_used, -1),
+        (rc.normalize_tokens_used, True),
+        (rc.normalize_duration_seconds, -0.1),
+        (rc.normalize_duration_seconds, "nan"),
+        (rc.normalize_duration_seconds, "a minute"),
+    ],
+)
+def test_cost_fields_rejected(normalize, bad):
+    with pytest.raises(ValueError):
+        normalize(bad)
+
+
+def test_passage_markup():
+    rc.check_passage_markup("Before. ▶ He said (Jn 8:21). ◀ After.", "translationEn")
+    rc.check_passage_markup("▶\nonly the passage\n◀", "translationEn")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "no tags at all",
+        "▶ never closed",
+        "◀ reversed ▶",
+        "▶ ◀",
+        "▶ one ◀ ▶ two ◀",
+    ],
+)
+def test_passage_markup_rejected(bad):
+    with pytest.raises(ValueError):
+        rc.check_passage_markup(bad, "translationEn")
+
+
 def test_normalize_dimension_list():
     assert rc.normalize_dimension_list(["R.function", "cArgument"], "x") == "R.function; C.argument"
     assert rc.normalize_dimension_list("", "x") is None

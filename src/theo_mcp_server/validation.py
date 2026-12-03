@@ -17,6 +17,12 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
     "quotation": ("importIndex",),
     "receptionWork": ("dateNotBefore", "dateNotAfter"),
     "receptionPassage": ("pageStart", "pageEnd", "lineStart", "lineEnd"),
+    "receptionPassageAnalysis": ("tokensUsed",),
+}
+
+# Properties stored as floating-point numbers, per label.
+FLOAT_PROPS: dict[str, tuple[str, ...]] = {
+    "receptionPassageAnalysis": ("durationSeconds",),
 }
 
 # Properties stored as booleans, per label.
@@ -79,6 +85,10 @@ def validate_and_fix_properties(label: str, props: dict[str, Any], require_requi
     for k in INT_PROPS.get(label, ()):
         if k in out and out[k] is not None:
             out[k] = int(out[k])
+
+    for k in FLOAT_PROPS.get(label, ()):
+        if k in out and out[k] is not None:
+            out[k] = float(out[k])
 
     for k in BOOL_PROPS.get(label, ()):
         if k in out and out[k] is not None:

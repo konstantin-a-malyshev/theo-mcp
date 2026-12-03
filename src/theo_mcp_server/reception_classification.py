@@ -19,6 +19,7 @@ property would lose that order.
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -129,6 +130,56 @@ def normalize_analyzed_at(value: str | None) -> str:
                 f"analyzedAt {value!r} has no time zone: add 'Z' for UTC or an offset like '+03:00'"
             )
     return moment.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --- cost of an analysis ------------------------------------------------------
+
+
+def _non_negative_number(value: Any, field: str) -> float | None:
+    """A finite number >= 0, given as a number or a string; None or "" -> None."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        number = math.nan if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or number < 0:
+        raise ValueError(f"{field} must be a number >= 0, got {value!r}")
+    return number
+
+
+def normalize_tokens_used(value: Any) -> int | None:
+    number = _non_negative_number(value, "tokensUsed")
+    if number is None:
+        return None
+    if not number.is_integer():
+        raise ValueError(f"tokensUsed must be a whole number, got {value!r}")
+    return int(number)
+
+
+def normalize_duration_seconds(value: Any) -> float | None:
+    return _non_negative_number(value, "durationSeconds")
+
+
+# --- passage markup ------------------------------------------------------------
+#
+# The translation of an analysis covers the context as well, so the passage is
+# marked off: "… ▶ the passage ◀ …". The signs are meant for a human reader, and
+# unlike brackets they are not among the editorial signs of text editions.
+PASSAGE_OPEN = "▶"
+PASSAGE_CLOSE = "◀"
+
+
+def check_passage_markup(text: str, field: str) -> None:
+    """Require exactly one non-empty `▶ … ◀` in the text."""
+    if text.count(PASSAGE_OPEN) == 1 and text.count(PASSAGE_CLOSE) == 1:
+        inner = text.partition(PASSAGE_OPEN)[2]
+        if PASSAGE_CLOSE in inner and inner.partition(PASSAGE_CLOSE)[0].strip():
+            return
+    raise ValueError(
+        f"{field} must mark the passage with exactly one {PASSAGE_OPEN}…{PASSAGE_CLOSE} "
+        "pair around its text"
+    )
 
 
 # --- failure markers -------------------------------------------------------------

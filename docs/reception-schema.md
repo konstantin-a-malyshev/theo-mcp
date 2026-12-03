@@ -266,6 +266,12 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `analyst` | who made it (format below) |
 | `classificationVersion` | the version of the classification applied, `0.4` |
 | one property per dimension | `R.wording` → `rWording`, `C.opponent-identified-by` → `cOpponentIdentifiedBy` |
+| `textBefore` | the text preceding the passage, for context |
+| `textPassage` | the text of the passage with its reference to Scripture |
+| `textAfter` | the text following the passage, for context |
+| `translationEn` | one English translation of the three texts above, the passage marked off as `▶ … ◀` |
+| `tokensUsed` | optional, integer: tokens spent on the analysis |
+| `durationSeconds` | optional, float: time the analysis took in seconds, e.g. `1.1` |
 | `referencePurpose` | short: what the author refers to Scripture for here |
 | `contextPurpose` | short: what the surrounding argument unit is doing |
 | `contextQuestion` | short: the implied question the unit answers |
@@ -275,6 +281,13 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `opponents` | the individual opponents, `<family or kind>: <name>`, `"; "`-separated — the classification records only families and leaves the persons to the analysis |
 | `evidence` | the lines and words each value rests on, one line per dimension |
 | `analystNotes` | the analyst's own remarks: why a dimension failed, which dimensions or values should be reworked, doubts about the text |
+
+The four text fields record what the analyst actually read: where the passage
+and its context begin and end is the analyst's decision, so they belong to the
+analysis, not to the passage (whose `textOriginal` and `textEn` stay as they
+are). All four are optional. `translationEn` must contain exactly one non-empty
+`▶ … ◀` pair: easy to see in plain text, and unlike brackets not among the
+editorial signs of text editions.
 
 The five reading fields are the skill's "Прочтение" (the purpose of the
 reference and of its context; Gadamer's question, answer and rejected

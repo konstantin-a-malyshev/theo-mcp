@@ -817,6 +817,12 @@ ANALYSIS_EDGE = "analyzes"
 # The fields an analysis carries besides the dimensions and its three
 # identifying fields (analyst, analyzedAt, classificationVersion).
 ANALYSIS_EXTRA_PROPS = (
+    "textBefore",
+    "textPassage",
+    "textAfter",
+    "translationEn",
+    "tokensUsed",
+    "durationSeconds",
     "referencePurpose",
     "contextPurpose",
     "contextQuestion",
@@ -836,17 +842,24 @@ def analysis_caption(passage_caption: str, analyzed_at: str) -> str:
     return f"{passage_caption} @ {analyzed_at}"
 
 
-def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, str | None]:
-    """The extra fields of an analysis -> stored strings; None or "" clears one."""
+def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
+    """The extra fields of an analysis -> stored values; None or "" clears one.
+
+    `tokensUsed` and `durationSeconds` are stored as numbers, the rest as strings.
+    """
     unknown = set(properties) - set(ANALYSIS_EXTRA_PROPS)
     if unknown:
         raise ValueError(
             f"Unknown analysis properties: {sorted(unknown)}. Allowed: {list(ANALYSIS_EXTRA_PROPS)}. "
             "Dimensions go into `classification`."
         )
-    out: dict[str, str | None] = {}
+    out: dict[str, Any] = {}
     for key, raw in properties.items():
-        if key == "strainedDimensions":
+        if key == "tokensUsed":
+            out[key] = rc.normalize_tokens_used(raw)
+        elif key == "durationSeconds":
+            out[key] = rc.normalize_duration_seconds(raw)
+        elif key == "strainedDimensions":
             out[key] = rc.normalize_dimension_list(raw, key)
         elif raw is None:
             out[key] = None
@@ -854,6 +867,8 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, str | No
             out[key] = rc.VALUE_SEPARATOR.join(str(v).strip() for v in raw if str(v).strip()) or None
         else:
             out[key] = str(raw).strip() or None
+    if out.get("translationEn") is not None:
+        rc.check_passage_markup(out["translationEn"], "translationEn")
     return out
 
 

@@ -566,6 +566,12 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                     "C.not-in-any-version": "brand-new-value",
                 },
                 "properties": {
+                    "textBefore": "τὰ πρὸ τοῦ",
+                    "textPassage": "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)",
+                    "textAfter": "τὰ μετὰ ταῦτα",
+                    "translationEn": "What precedes. ▶ \"Let us eat of his flesh\" (Jn 6:53) ◀ What follows.",
+                    "tokensUsed": 12345,
+                    "durationSeconds": 1.1,
                     "referencePurpose": "назвать Христа истинной пищей",
                     "contextPurpose": "лестница наименований Христа",
                     "contextQuestion": "как восходят к Отцу?",
@@ -600,6 +606,12 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert analysis["contextRejectedAnswer"] == "к Отцу можно прийти минуя Сына"
         assert analysis["analystNotes"].startswith("C.argument")
         assert analysis["opponents"] == "gnostics: Heracleon"
+        assert analysis["textBefore"] == "τὰ πρὸ τοῦ"
+        assert analysis["textPassage"] == "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)"
+        assert analysis["textAfter"] == "τὰ μετὰ ταῦτα"
+        assert "▶" in analysis["translationEn"]
+        assert analysis["tokensUsed"] == 12345
+        assert analysis["durationSeconds"] == 1.1
         assert analysis["receptionPassage"]["caption"] == passage_caption
 
         # the passage shows the analysis as an incoming edge

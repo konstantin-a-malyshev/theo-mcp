@@ -1146,7 +1146,18 @@ def register_graph_tools(mcp: FastMCP) -> None:
               Markers may follow values, at most one of each kind, e.g.
               ["exegesis", "!undecided[polemic|doctrinal]"].
               Explain each failure in `analystNotes`.
-            - properties — short descriptions of the reading the classification rests on:
+            - properties — the text the analysis was made on:
+              - textBefore — the text preceding the passage, for context
+              - textPassage — the text of the passage with its reference to Scripture
+              - textAfter — the text following the passage, for context
+              - translationEn — one English translation of textBefore, textPassage and
+                textAfter together, with the passage itself marked off by exactly one
+                pair of signs: "…before ▶ the passage ◀ after…"
+              what the analysis cost (leave out what was not measured, do not estimate):
+              - tokensUsed — tokens spent on the analysis, a whole number
+              - durationSeconds — time the analysis took, in seconds, may have a
+                fraction, e.g. 1.1
+              short descriptions of the reading the classification rests on:
               - referencePurpose — what the author refers to Scripture for here
               - contextPurpose — what the surrounding argument unit is doing
               - contextQuestion — the implied question the unit answers
