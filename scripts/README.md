@@ -37,6 +37,7 @@ quotation, with the fields documented in [docs/reception-schema.md](../docs/rece
 python scripts/import_biblindex.py                          # dry run, everything
 python scripts/import_biblindex.py --work-id 7978 --apply   # one work first
 python scripts/import_biblindex.py --apply --log tmp/import.json
+python scripts/import_biblindex.py --update-captions --apply   # re-caption existing passages
 ```
 
 What it does and does not do:
@@ -62,8 +63,28 @@ What it does and does not do:
 - **`corpusPath` and `ctsUrn` stay empty.** Matching a work to the normalized
   corpus is a separate step; `tlgAuthorId` is filled where biblIndex knows the
   author's TLG number (790 of 2401 works), which is what that matching will start from.
-- **No `person` vertices and no `writtenBy` edges.** The author is only in the
-  work's caption for now, the way `scholarlyWork` captions already work.
+- **Authors become `person` vertices** (437 from biblIndex + 1 manual), linked `receptionWork -writtenBy->
+  person` (2402 edges), and their `shortName` prefixes every passage caption:
+  `Cyril of Alexandria [IO.COM] 1.8 p.96 l.7 — Jn 3:18 (bi:1718181)`. The short
+  names come from the hand-made table [data/biblindex-author-short-names.csv](data/biblindex-author-short-names.csv)
+  (`id,name,shortName`, conventions in [docs/reception-schema.md](../docs/reception-schema.md#person-the-author)).
+  An author missing from the table gets the full name and is reported in the dry
+  run — add a row for them. A person already in the graph keeps the `shortName` it
+  has there. The work's caption still carries the full name, as before.
+- **Attribution corrections.** [data/biblindex-work-authors.csv](data/biblindex-work-authors.csv)
+  overrides biblIndex's authors of a work, and [data/extra-authors.csv](data/extra-authors.csv)
+  adds authors biblIndex lacks (`sourceKey = manual:<id>`). Every run applies them:
+  creates the missing `writtenBy`, drops the import's own `writtenBy` edges that the
+  correction invalidates, and resets the corrected works' caption, `tlgAuthorId` and
+  dating to what the corrected author gives. Hand-made `writtenBy` edges to persons
+  without a `sourceKey` are never touched. Background in
+  [docs/reception-schema.md](../docs/reception-schema.md#person-the-author) (the
+  Dionysius case).
+- **`--update-captions`** also rewrites the captions of passages that are already in
+  the graph, to the form the current short names give. Needed after a `shortName`
+  is changed in the graph; it is how the 72 466 passages imported before authors
+  existed got their prefix (December 2026). The dry run shows how many change and
+  a few examples.
 - The link target is built from the structured `start_*`/`end_*` columns, not from
   the `reference` string: some references carry a stray space (`Jn 14: 23`) and
   would not match a caption. `reference` is still stored verbatim.
@@ -78,7 +99,8 @@ an interrupted import can simply be started again. Each passage is created toget
 with its edges in one traversal, so a passage never ends up orphaned from its work.
 Captions are composed to be unique and stable: works as `<author>. <latin title>`,
 with ` (bi:<id>)` appended when two works would collide (14 cases, e.g. twelve
-different `Anonyma. Euchologion`), and passages always carry `(bi:<id>)`.
+different `Anonyma. Euchologion`), and passages always carry `(bi:<id>)`. Persons
+are keyed by `sourceKey` as well; their caption is biblIndex's English name.
 
 ---
 

@@ -97,9 +97,24 @@ RECEPTION_PASSAGE_PROPS: set[str] = {
     "sourceKey",
 }
 
+# An author. `shortName` is the compact form that prefixes the captions of the
+# author's receptionPassages (`Cyril of Alexandria`, `Ps.-Athanasius`,
+# `Chrysostom (?)`); the biblIndex authors get theirs from
+# `scripts/data/biblindex-author-short-names.csv`.
+PERSON_PROPS: set[str] = {
+    "caption",
+    "shortName",
+    "nameLatin",
+    "abbreviation",
+    "source",
+    "sourceId",
+    "sourceKey",
+    "sourceUrl",
+}
+
 ALLOWED_PROPS: dict[str, set[str]] = {
     "notion": {"caption", "description", "quotation"},
-    "person": {"caption"},
+    "person": PERSON_PROPS,
     "scholarlyWork": {"caption"},
     "verse": {"chapter", "RST", "bookShort", "book", "caption", "importIndex", "verse"},
     "quotation": {"caption", "text", "book", "position", "status", "importIndex"},

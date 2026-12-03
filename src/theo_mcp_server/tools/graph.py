@@ -716,6 +716,110 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
+    def create_person(
+        ctx: Context[ServerSession, AppContext],
+        caption: str,
+        properties: dict[str, Any] | None = None,
+        relationships: dict[str, list[str]] | None = None,
+    ) -> dict[str, Any]:
+        """
+            Create a person vertex: an author or another historical or modern person.
+
+            Optional `properties`:
+            - shortName — compact form that prefixes the captions of the author's
+              receptionPassages, e.g. "Cyril of Alexandria", "Ps.-Athanasius",
+              "Chrysostom (?)"
+            - nameLatin, abbreviation — Latin name, sigla (e.g. CYR-ALE)
+            - source, sourceId, sourceKey, sourceUrl — provenance, e.g. "biblindex" /
+              "28" / "biblindex:28" / the API iri
+
+            The following relationships can be specified in the `relationships` parameter:
+            - contains — captions of existing quotations
+            - isContainedIn
+            - refersTo / isReferredBy
+
+            To link a receptionWork to its author use `create_relationship` with
+            `writtenBy`, the work as source and the person as target: that edge label
+            is not accepted here.
+        """
+        try:
+            edges_in = filter_backward_relationships(relationships or {})
+            edges_in = reverse_backward_relationship_keys(edges_in)
+            edges_out = filter_direct_relationships(relationships or {})
+            g = get_g(ctx)
+            props = {**(properties or {}), "caption": caption}
+            return create_vertex_and_connect_by_captions(g, "person", props, edges_out, edges_in)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_person_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Get a person by caption, with all its relationships.
+
+        The works of an author are listed under `writtenBy`, although the edge
+        goes from the work to the person.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, "person")
+            return read_vertex_with_edges(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_person(
+        ctx: Context[ServerSession, AppContext],
+        caption: str,
+        properties: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Update a person, found by caption.
+
+        Only the properties that are passed are changed; the ones left out keep their
+        current values. See `create_person` for the list of properties.
+        Use `change_caption` to rename a person.
+
+        Changing `shortName` does not rewrite the captions of the author's existing
+        receptionPassages: `scripts/import_biblindex.py --update-captions --apply`
+        does that for the imported ones.
+        """
+        try:
+            g = get_g(ctx)
+            return update_vertex_properties_by_caption(g, "person", caption, properties)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_person_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """Delete a person by caption, with all its edges."""
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, "person")
+            return delete_vertex_by_id(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def search_persons(
+        ctx: Context[ServerSession, AppContext],
+        searchText: str,
+        limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Search for persons by caption substring (case-sensitive)."""
+        try:
+            g = get_g(ctx)
+            return search_vertices(g, ["person"], searchText, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
     def create_reception_work(
         ctx: Context[ServerSession, AppContext],
         caption: str,

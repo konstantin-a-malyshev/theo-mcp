@@ -798,3 +798,53 @@ async def test_change_caption(mcp_session):
 
     delete_result = await mcp_session.call_tool("delete_notion_by_caption", {"caption": new_caption})
     assert delete_result.structuredContent["deleted"] is True
+
+
+@pytest.mark.anyio
+async def test_person_lifecycle(mcp_session):
+    prefix = "test_person"
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+
+    person_caption = f"{prefix}_PERSON_{timestamp}"
+    work_caption = f"{prefix}_WORK_{timestamp}"
+
+    created_result = await mcp_session.call_tool(
+        "create_person",
+        {"caption": person_caption, "properties": {"shortName": "Test", "nameLatin": "Testus"}},
+    )
+    created = created_result.structuredContent["created"]
+
+    try:
+        assert created["label"] == "person"
+        assert created["shortName"] == "Test"
+
+        duplicate = await mcp_session.call_tool("create_person", {"caption": person_caption})
+        assert duplicate.isError
+
+        updated = await mcp_session.call_tool(
+            "update_person", {"caption": person_caption, "properties": {"abbreviation": "TST"}}
+        )
+        assert updated.structuredContent["abbreviation"] == "TST"
+        assert updated.structuredContent["nameLatin"] == "Testus"
+
+        unknown = await mcp_session.call_tool(
+            "update_person", {"caption": person_caption, "properties": {"bogus": "x"}}
+        )
+        assert unknown.isError
+
+        await mcp_session.call_tool("create_reception_work", {"caption": work_caption})
+        await mcp_session.call_tool(
+            "create_relationship",
+            {"relationship": "writtenBy", "sourceCaption": work_caption, "targetCaption": person_caption},
+        )
+
+        person = await mcp_session.call_tool("get_person_by_caption", {"caption": person_caption})
+        works = person.structuredContent["relationships"]["writtenBy"]
+        assert [w["caption"] for w in works] == [work_caption]
+
+        found = await mcp_session.call_tool("search_persons", {"searchText": person_caption})
+        assert [p["caption"] for p in found.structuredContent["result"]] == [person_caption]
+    finally:
+        await mcp_session.call_tool("delete_reception_work_by_caption", {"caption": work_caption})
+        deleted = await mcp_session.call_tool("delete_person_by_caption", {"caption": person_caption})
+        assert deleted.structuredContent["deleted"] is True

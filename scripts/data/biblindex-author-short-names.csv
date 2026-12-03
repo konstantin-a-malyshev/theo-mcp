@@ -1,0 +1,438 @@
+id,name,shortName
+3,Ambrose of Milan,Ambrose
+7,Aphraates,Aphraates
+10,Athanasius of Alexandria,Athanasius
+11,Athenagoras of Athens,Athenagoras
+12,Augustine of Hippo,Augustine
+14,Barsanuphius,Barsanuphius
+15,Basil of Caesarea,Basil
+17,Bede the Venerable,Bede
+18,Bernard of Clairvaux,Bernard
+19,Callinicus,Callinicus
+21,Chromatius,Chromatius
+23,Clement of Alexandria,Clement of Alexandria
+24,Clement I,Clement of Rome
+26,Cosmas Indicopleustes,Cosmas Indicopleustes
+27,Cyprian of Carthage,Cyprian
+28,Cyril of Alexandria,Cyril of Alexandria
+29,Cyril of Jerusalem,Cyril of Jerusalem
+31,Dionysius of Alexandria,Dionysius of Alex.
+33,Diadochus of Photice,Diadochus
+34,Didymus,Didymus
+35,Dorotheus of Gaza,Dorotheus of Gaza
+36,Ephraem Syrus,Ephrem
+37,Egeria (Aetheria),Egeria
+40,Eusebius of Caesarea,Eusebius
+41,Evagrius Ponticus,Evagrius
+47,Geoffrey of Auxerre,Geoffrey of Auxerre
+50,Gregory of Nazianzus,Gregory Nazianzen
+51,Gregory of Nyssa,Gregory of Nyssa
+58,William of Saint-Thierry,William of St-Thierry
+59,Hermas,Hermas
+61,Hesychius of Jerusalem,Hesychius of Jerusalem
+63,Hilary of Poitiers,Hilary
+64,Hippolyt of Rom,Hippolytus
+69,Ignatius of Antioch,Ignatius
+70,Irenaeus of Lyon,Irenaeus
+71,Isaac of Stella,Isaac of Stella
+72,Isidore of Pelusium,Isidore of Pelusium
+74,John Chrysostom,Chrysostom
+76,John of Damascus,John of Damascus
+79,John Moschus,John Moschus
+81,Jerome,Jerome
+84,Lactantius,Lactantius
+86,Leontius of Constantinople,Leontius of Const.
+88,Mark the Hermit,Mark the Hermit
+90,Maximus Confessor,Maximus
+91,Melito of Sardis,Melito
+92,Methodius Olympius,Methodius of Olympus
+96,Nilus of Ancyra,Nilus
+97,Optatus of Mileve,Optatus
+98,Origen,Origen
+100,Palladius of Aspuna (of Helenopolis),Palladius
+101,Pamphilus of Caesarea,Pamphilus
+109,Ptolemy the Gnostic,Ptolemy
+118,Sozomenus,Sozomen
+119,Sulpicius Severus,Sulpicius Severus
+122,Tertullian,Tertullian
+123,Theodoret of Cyrrhus,Theodoret
+124,Theophilus of Antioch,Theophilus of Antioch
+125,Victorinus of Poetovio,Victorinus of Pettau
+127,Lucifer of Cagliari,Lucifer
+128,Georgius Monachus,George the Monk
+129,Aetius of Antioch,Aetius of Antioch
+130,Nemesius of Emesa,Nemesius
+131,Epiphanius of Salamis,Epiphanius
+132,Severian of Gabala,Severian
+134,Eutherius of Tyana,Eutherius
+135,Sophronius of Jerusalem,Sophronius
+136,Justin Martyr,Justin
+137,Polycarp of Smyrna,Polycarp
+139,Minucius Felix,Minucius Felix
+140,Commodianus,Commodian
+141,Novatianus,Novatian
+142,Arnobius of Sicca,Arnobius
+145,Fulgentius of Ruspa,Fulgentius
+150,Diodore of Tarsus,Diodore
+151,Eusebius of Emesa,Eusebius of Emesa
+152,Marcellus of Ankara,Marcellus
+153,Theodore of Mopsuestia,Theodore of Mopsuestia
+154,Amphilochius of Iconium,Amphilochius
+164,Philostorgius,Philostorgius
+171,Anonymous (compilator of Synods of Carthage),Anon. Synods Carthage
+178,Anonymous (anomaean),Anon. Anomoean
+182,Anonymous (authors of apophtegms),Anon. Apophthegmata
+189,Basil of Seleucia,Basil of Seleucia
+191,Ambrosiaster,Ambrosiaster
+193,Paulinus of Nola,Paulinus of Nola
+196,Theodore Studites,Theodore the Studite
+198,Andrew of Crete,Andrew of Crete
+199,Apollinaris of Laodicea,Apollinaris
+202,Eusebius of Vercelli,Eusebius of Vercelli
+204,Philastrius of Brescia,Filastrius
+213,Reticius of Autun,Reticius
+216,Ferrandus of Carthage,Ferrandus
+220,Severus of Antioch,Severus
+221,John Climacus,John Climacus
+264,Pierre de Cava,Peter of Cava
+270,Apollinarius of Hierapolis,Apollinaris of Hierap.
+271,Tatian,Tatian
+272,Valerio of Bierzo,Valerius of Bierzo
+276,Paulinus of Périgueux,Paulinus of Périgueux
+279,John Chrysostom (Ps.-),Ps.-Chrysostom
+280,Hippolytus (Ps.-),Ps.-Hippolytus
+281,Origen (Ps.-),Ps.-Origen
+283,Cyprian of Carthage (Ps.-),Ps.-Cyprian
+284,Basil of Ankara,Basil of Ancyra
+285,Ambrose of Milan (Ps.-),Ps.-Ambrose
+286,Anastasius Sinaita,Anastasius Sinaita
+288,Justinus (Ps.-),Ps.-Justin
+291,Ambrosiaster (Ps.-),Ps.-Ambrosiaster
+292,Ambrose of Milan (?),Ambrose (?)
+293,Amphilochius of Iconium (?),Amphilochius (?)
+294,Amphilochius of Iconium (Ps.-),Ps.-Amphilochius
+296,Hippolytus (?),Hippolytus (?)
+297,Athanasius of Alexandria (?),Athanasius (?)
+298,Athanasius of Alexandria (Ps.-),Ps.-Athanasius
+299,Antipater of Bostra,Antipater of Bostra
+301,Anonyma,Anon.
+302,Anonyma apocrypha,Anon. apocr.
+303,Anonyma canonica,Anon. canon.
+304,Anonyma liturgica,Anon. liturg.
+305,Anonyma hagiographica,Anon. hagiogr.
+306,Apollinaris of Laodicea (?),Apollinaris (?)
+308,Asterius Urbanus,Asterius Urbanus
+314,Basil of Caesarea (?),Basil (?)
+315,Basil of Caesarea (Ps.-),Ps.-Basil
+316,Clement of Alexandria (?),Clement of Alexandria (?)
+317,Clement of Rome (Ps.-),Ps.-Clement of Rome
+320,Cyprian of Carthage (?),Cyprian (?)
+321,Cyril of Alexandria (Ps.-),Ps.-Cyril of Alexandria
+322,Cyril of Alexandria (?),Cyril of Alexandria (?)
+323,Cyril of Jerusalem (?),Cyril of Jerusalem (?)
+324,Didymus (?),Didymus (?)
+325,Dionysius the Areopagite (?),Ps.-Dionysius
+327,Dionysius of Rome,Dionysius of Rome
+330,Epiphanius of Salamis (Ps.-),Ps.-Epiphanius
+332,Eusebius of Caesarea (?),Eusebius (?)
+334,Firmilian of Caesarea,Firmilian
+336,Gregory of Nazianzus (?),Gregory Nazianzen (?)
+337,Gregory of Nazianzus (Ps.-),Ps.-Gregory Nazianzen
+338,Gregory of Nyssa (?),Gregory of Nyssa (?)
+339,Gregory of Nyssa (Ps.-),Ps.-Gregory of Nyssa
+341,Hegesippus,Hegesippus
+342,Heracleon the Gnostic,Heracleon
+343,Hilary of Poitiers (?),Hilary (?)
+344,Hilary of Poitiers (Ps.-),Ps.-Hilary
+345,Hymenaeus of Jerusalem,Hymenaeus
+346,John Chrysostom (?),Chrysostom (?)
+348,John II of Jerusalem (?),John II of Jerusalem (?)
+349,Irenaeus of Lyon (?),Irenaeus (?)
+350,Irenaeus of Lyon (Ps.-),Ps.-Irenaeus
+354,Iustinus gnosticus,Justin the Gnostic
+355,Justin Martyr (?),Justin (?)
+357,Melito of Sardis (?),Melito (?)
+358,Melito of Sardis (Ps.),Ps.-Melito
+359,Methodius of Olympus (?),Methodius of Olympus (?)
+360,Methodius of Olympus (Ps.-),Ps.-Methodius of Olympus
+362,Origen (?),Origen (?)
+363,Papias of Hierapolis,Papias
+364,Peter I of Alexandria,Peter I of Alex.
+365,Peter I of Alexandria (?),Peter I of Alex. (?)
+368,Polycrates Ephesius,Polycrates
+369,Pontius Deacon of Carthage,Pontius
+370,Procopius of Gaza,Procopius of Gaza
+371,Procopius of Gaza (Ps.-),Ps.-Procopius of Gaza
+376,Tertullian (Ps.-),Ps.-Tertullian
+377,Theodotus Coriarius,Theodotus Coriarius
+379,Theognostus of Alexandria,Theognostus
+381,Victorinus of Poetovio (?),Victorinus of Pettau (?)
+384,Anonyma gnostica,Anon. gnost.
+386,Antiocheni,Antiocheni
+388,Leontius of Jerusalem,Leontius of Jerusalem
+391,Eusebius of Emesa (Ps.-),Ps.-Eusebius of Emesa
+394,Gregorius Antiochenus,Gregory of Antioch
+396,Paulinus Antiochenus,Paulinus of Antioch
+404,Evagrius Scholasticus,Evagrius Scholasticus
+414,Anonymous (author of the Itinerary from Bordeaux to Jerusalem),Bordeaux Pilgrim
+415,Anonymous (Gallic),Anon. Gallus
+416,Antoninus Placentinus,Antoninus Placentinus
+417,Archidiaconus Romanus Anonymus,Anon. Roman archdeacon
+418,Babrius,Babrius
+419,Caelestius,Caelestius
+421,Concilia ecclesiae Africae,Councils of Africa
+422,Concilia ecclesiarum Galliae,Councils of Gaul
+425,Cyprianus Gallus (?),Cyprianus Gallus (?)
+426,Eucherius episcopus Lugdunensis (Ps.-),Ps.-Eucherius
+430,Gerontius,Gerontius
+434,Isaac (?),Isaac (?)
+436,Juvencus,Juvencus
+439,Laurentius [Mellifluus] episcopus Nouarum,Laurentius of Novae
+441,Marius Victorinus (Ps.-),Ps.-Marius Victorinus
+447,Optatus of Mileve (?),Optatus (?)
+451,Paulinus of Nola (?),Paulinus of Nola (?)
+452,Paulinus of Nola (Ps.-),Ps.-Paulinus of Nola
+454,Paulus Orosius,Orosius
+456,Pelagius (Ps.-),Ps.-Pelagius
+457,Pelagius,Pelagius
+459,Priscillian of Avila,Priscillian
+460,Proba,Proba
+461,Prudence,Prudentius
+462,Scarila,Scarila
+463,Secundinus,Secundinus
+464,Coelius Sedulius,Sedulius
+466,Synod of Carthage,Synod of Carthage
+467,Theodosius of Alexandria,Theodosius of Alex.
+469,Victorinus Poeta,Victorinus Poeta
+471,Zacharie Pope,Pope Zacharias
+473,Anonymous (author of homilies),Anon. homilies
+476,Abraham of Ephesus,Abraham of Ephesus
+478,Acace of Constantinople,Acacius of Const.
+479,Acace of Melitene,Acacius of Melitene
+480,Adomnan of Iona,Adomnan of Iona
+481,Aetius of Antioch (?),Aetius of Antioch (?)
+482,Aetius of Constantinople,Aetius of Const.
+483,Agapet of Constantinople,Agapetus
+484,Agathange,Agathangelos
+485,Alexander of Alexandria,Alexander of Alex.
+486,Alexander of Cyprus,Alexander of Cyprus
+489,Ammon,Ammon
+490,Ammonas,Ammonas
+491,Ammonas (Ps.-),Ps.-Ammonas
+493,Ammonius of Alexandria,Ammonius
+494,Ammonius of Alexandria (Ps.-),Ps.-Ammonius
+495,Anastasius the Apocrist,Anastasius Apocris.
+496,Anastasius disciple of Maximus,Anastasius Discipulus
+497,Anastasius I of Antioch,Anastasius of Antioch
+498,Anastasius I of Antioch (Ps.-),Ps.-Anastasius of Antioch
+499,Anastasius the Sinaitic (Ps.-),Ps.-Anastasius Sinaita
+501,Andrew of Caesarea,Andrew of Caesarea
+502,Andrew of Crete (Ps.-),Ps.-Andrew of Crete
+503,Anonymous (author of apollinarist writings),Anon. Apollinarist
+504,Arian Anonymous,Anon. Arian
+506,Antiochus the monk,Antiochus the Monk
+507,Anthony the hagiographer,Antony Hagiographer
+508,Anthony,Antony
+510,Anthony (Ps.-),Ps.-Antony
+512,Arator,Arator
+513,Arius,Arius
+515,Asterius of Amasaea,Asterius of Amasea
+516,Asterios the Sophist,Asterius the Sophist
+517,Athanasius of Anazarb,Athanasius of Anazarbus
+519,Basil of Constantinople,Basil of Const.
+520,Basil of Seleucia (Ps.-),Ps.-Basil of Seleucia
+521,Caesarius (Ps.-),Ps.-Caesarius
+522,Anonymous (New Testament chains),Anon. Catenae NT
+523,Anonymous (Old Testament chains),Anon. Catenae OT
+525,Chrysippus of Jerusalem,Chrysippus
+527,Council of Constantinople IV,Council Const. IV
+528,Council of Ephesus,Council of Ephesus
+529,Council of Nicaea II,Council Nicaea II
+530,Council of Constantinople III,Council Const. III
+531,"Constantine, deacon and archivist of Constantinople",Constantine the Deacon
+533,Andreas of Crete (?),Andrew of Crete (?)
+534,Anonymous (monachism),Anon. monastic
+536,Besa,Besa
+538,Constantine Bishop of Asyut,Constantine of Asyut
+540,Cosmas of Jerusalem,Cosmas of Jerusalem
+541,Cosmas Vestitor,Cosmas Vestitor
+542,Cyril of Jerusalem (Ps.-),Ps.-Cyril of Jerusalem
+543,Cyril of Scythopolis,Cyril of Scythopolis
+547,Daniel of Scete (?),Daniel of Scete (?)
+548,Diadochus of Photicae (Ps.-),Ps.-Diadochus
+549,Dioscorus I of Alexandria,Dioscorus
+552,Ephrem of Antioch,Ephrem of Antioch
+554,Ephrem the Greek,Ephrem Graecus
+555,Epiphanius diaconus Catanensis,Epiphanius of Catania
+556,Evagrius of Antioch (Ps.-),Ps.-Evagrius of Antioch
+559,Eudoxius of Constantinople (?),Eudoxius (?)
+560,Eulogius of Alexandria,Eulogius
+561,Eugenius of Ancyra,Eugenius of Ancyra
+563,Eunomius of Cyzicus,Eunomius
+565,Eusebius of Alexandria (Ps.-),Ps.-Eusebius of Alex.
+567,Eusebius of Dorylaea,Eusebius of Dorylaeum
+569,Eustathius of Antioch,Eustathius
+570,Eustathius of Antioch (Ps.-),Ps.-Eustathius
+572,Eustathius the Monk,Eustathius the Monk
+573,Eustratus of Constantinople,Eustratius
+574,Euthalius the deacon,Euthalius
+575,Eutyches of Constantinople,Eutyches
+576,Eutychius of Constantinople,Eutychius
+577,Flavian of Constantinople,Flavian of Const.
+578,Flavian I of Antioch,Flavian of Antioch
+580,Gelasius of Cyzicus,Gelasius of Cyzicus
+581,Gelasius of Caesarea,Gelasius of Caesarea
+582,Gennadius of Constantinople,Gennadius
+584,George of Cyprus,George of Cyprus
+587,George of Nicomedia,George of Nicomedia
+588,George of Pisidia,George of Pisidia
+590,Germain I of Constantinople,Germanus I
+593,Germain II of Constantinople,Germanus II
+594,Gregentius (Ps.-),Ps.-Gregentius
+595,Gregory of Agrigento,Gregory of Agrigentum
+597,Gregory of Antioch (Ps.-),Ps.-Gregory of Antioch
+598,Gregory the Priest (of Caesarea),Gregory the Priest
+599,Gregory the Thaumaturgist (Ps.-),Ps.-Gregory Thaumaturgus
+601,Hegemonius (Ps.-),Ps.-Hegemonius
+603,Hesychius of Jerusalem (?),Hesychius of Jerusalem (?)
+605,Hesychius the Sinaitic,Hesychius Sinaita
+606,Hippolytus of Thebes,Hippolytus of Thebes
+608,Hippolytus of Thebes (Ps.-),Ps.-Hippolytus of Thebes
+609,Anonymous (History of the Monks),Anon. Hist. monach.
+610,Hypatios of Ephesus,Hypatius of Ephesus
+611,Hyperechius,Hyperechius
+613,Jacob the Jew (Ps.-),Ps.-Jacob the Jew
+614,Ignatius of Antioch (Ps.-),Ps.-Ignatius
+615,Ignatius the deacon,Ignatius the Deacon
+617,Job the monk,Job the Monk
+618,John bar Aphtonia,John bar Aphtonia
+619,John of Caesarea,John of Caesarea
+620,John of Carpathos,John of Carpathos
+622,John Damascene (?),John of Damascus (?)
+623,John Damascene (Ps.-),Ps.-John of Damascus
+625,John of Evia,John of Euboea
+626,John I of Thessalonica,John of Thessalonica
+628,John III the Scholastic,John Scholasticus
+629,John IV the Fasting,John the Faster
+630,John IV Pope,Pope John IV
+631,John Moschus (Ps.-),Ps.-John Moschus
+634,John Rufus of Maïouma,John Rufus
+635,John of Scythopolis,John of Scythopolis
+636,Joseph the Hymnographer,Joseph Hymnographer
+638,Josipe,Josippus
+640,Isaac of Nineveh (?),Isaac of Nineveh (?)
+641,Isaac of Nineveh,Isaac of Nineveh
+643,Julian the Arian,Julian the Arian
+644,Julian of Halicarnassus,Julian of Halicarn.
+645,Justinian the Emperor,Justinian
+646,Leo of Byzantium,Leontius of Byzantium
+647,Leone of Nablus,Leontius of Neapolis
+648,Leo of Rome,Leontius of Rome
+649,Leo the Sabaite,Leontius Sabaita
+650,Leo the Scholastic,Leontius Scholast.
+652,Lucius of Alexandria,Lucius
+653,Macarius of Alexandria,Macarius of Alexandria
+654,Macarius of Antioch,Macarius of Antioch
+655,Macarios Magnetus,Macarius Magnes
+656,Macarius/Symeon (Ps.-),Ps.-Macarius
+657,Marcel of Ancyra (?),Marcellus (?)
+658,Marcel of Ancyra (Ps.-),Ps.-Marcellus
+661,Mark the deacon,Mark the Deacon
+662,Mark the Diadochus,Mark the Diadochus
+663,Maximian of Constantinople,Maximian
+666,Method of Constantinople (Ps.-),Ps.-Methodius of Const.
+668,Metrophanes the Monk,Metrophanes the Monk
+670,Michael the Syncelle,Michael Syncellus
+672,Modest of Jerusalem (Ps.-),Ps.-Modestus
+673,Naucratius the Studite,Naucratius
+674,Nectarios of Constantinople,Nectarius
+675,Nestorius of Constantinople,Nestorius
+676,Nestorius of Constantinople (?),Nestorius (?)
+681,Nilus of Ancyra (Ps.-),Ps.-Nilus
+682,Nonnos of Panopolis,Nonnus
+684,Oecumenius,Oecumenius
+685,Olympiodorus of Alexandria,Olympiodorus
+687,Orsiesius,Orsiesius
+689,Pachomius,Pachomius
+690,Pachomius (Ps.-),Ps.-Pachomius
+691,Pamphilus the Theologian,Pamphilus Theologus
+692,Pantoleon,Pantoleon
+694,Paul of Antioch,Paul of Antioch
+695,Paul of Emesa,Paul of Emesa
+696,Paul II of Constantinople,Paul II of Const.
+701,Peter of Myra,Peter of Myra
+703,Peter II of Alexandria (?),Peter II of Alex. (?)
+705,Peter of Sebaste,Peter of Sebaste
+706,Philip of Side,Philip of Side
+707,Philo of Carpasia,Philo of Carpasia
+708,Philotheus the Monk,Philotheus the Monk
+709,Photius Constantinopolitanus,Photius
+710,Photius Constantinopolitanus (?),Photius (?)
+711,Pionius Smyrnensis (Ps.-),Ps.-Pionius
+713,Polychronius of Apamea,Polychronius
+714,Polychronius of Apamea (?),Polychronius (?)
+715,Proclus of Constantinople,Proclus
+716,Proclus of Constantinople (?),Proclus (?)
+717,Proclus of Constantinople (Ps.-),Ps.-Proclus
+721,Quintianus (Ps.-),Ps.-Quintianus
+723,Serapion of Thmuis,Serapion
+724,Serapion of Thmuis (Ps.-),Ps.-Serapion
+727,Sergius the Grammarian,Sergius Grammaticus
+728,Severian of Gabala (?),Severian (?)
+729,Severus of Antioch (Ps.-),Ps.-Severus
+732,Sophronius of Jerusalem (?),Sophronius (?)
+733,Sophronius of Jerusalem (Ps.-),Ps.-Sophronius
+734,Stephen the deacon of Constantinople,Stephen the Deacon
+735,Stephen of Heracleopolis,Stephen of Heracleop.
+736,Stephen of Hierapolis,Stephen of Hierapolis
+737,Strategius,Strategius
+740,Symeon Stylitus the Younger,Symeon the Younger
+741,Simesios of Cyrene,Synesius
+743,Anonymous (Synods of Constantinople),Synods of Const.
+744,Anonymous (Synods of Jerusalem),Synods of Jerusalem
+750,Anonymous (Synods of Rome),Synods of Rome
+752,Tarasios of Constantinople,Tarasius
+753,Thalassius,Thalassius
+757,Theodore Abu Qura,Theodore Abu Qurra
+758,Theodore the Lec,Theodore Lector
+761,Theodore of Iraclia,Theodore of Heraclea
+762,Theodore of Jerusalem,Theodore of Jerusalem
+766,"Theodore, monk of Tabenna",Theodore of Tabenna
+769,Theodotus of Ancyra,Theodotus of Ancyra
+770,Theodotus of Ancyra (?),Theodotus of Ancyra (?)
+774,Theognius of Jerusalem,Theognius
+775,Theognostus the monk,Theognostus the Monk
+778,Theophylact of Bulgaria (or Achrida),Theophylact
+782,Timothy of Jerusalem,Timothy of Jerusalem
+787,Timothy IV of Alexandria,Timothy IV of Alex.
+792,Zechariah the Rhetorician,Zacharias Rhetor
+794,Acacius of Caesarea,Acacius of Caesarea
+795,Michael Monachos,Michael the Monk
+796,Oecumenius (Ps.-),Ps.-Oecumenius
+801,Anonymous (scholia on Gregory of Nazianzus),Anon. Schol. Naz.
+807,Zechariah of Jerusalem,Zechariah of Jerusalem
+821,John Malalas,John Malalas
+1978,Anonymous (Life of John of Psicha),Anon. Life of John Psich.
+1989,Methodios I,Methodius I
+1994,Sabas the monk,Sabas the Monk
+1995,Peter the monk,Peter the Monk
+1996,Anonymous (Life of Athan.),Anon. Life of Athan.
+1998,Anonymous (Life of Theod.),Anon. Life of Theod.
+2000,Anonymous (Life of Dav.),Anon. Life of Dav.
+2003,Niketas David Paphlagon,Nicetas Paphlagon
+2008,Gregory the cleric,Gregory the Cleric
+2011,Michael Italikos,Michael Italicus
+2020,Anonymous (Life of Irene of Chrysobalanton),Anon. Life of Irene
+2022,Anonymous (Life of Loukas the Younger),Anon. Life of Loukas
+2033,Arnold of Bonneval,Arnold of Bonneval
+2036,Hildegard of Bingen,Hildegard
+2071,Barnabas (Ps.-),Ps.-Barnabas
+2074,Evodius the monk,Evodius the Monk
+2075,Theophanes of Caesarea,Theophanes of Caesarea
+2076,Metrophanes of Smyrn,Metrophanes of Smyrna
+2086,Theodore Metochites,Theodore Metochites
+2113,Anonymous (author of the Didache),Anon. Didache
+2114,Anonymous (author of the Letter to Diognet),Anon. ad Diognetum
+2120,Anonymous (author of the Physiologus),Physiologus
+2121,Theophanes the Presbyter,Theophanes the Priest
+2128,Anonymous (author of the Life of Victor of Arcis),Anon. Life of Victor

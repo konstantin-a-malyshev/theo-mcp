@@ -10,7 +10,8 @@ receptionWork -contains-> receptionPassage -refersTo-> verse | verseGroup
 receptionWork -writtenBy-> person
 ```
 
-No new edge labels: `contains`, `refersTo` and `writtenBy` already exist.
+No new edge labels: `contains`, `refersTo` and `writtenBy` already exist. The
+author is a `person` — see [below](#person-the-author).
 
 The three sibling types are `scholarlyWork` (modern academic study of the Bible,
 holding `quotation` vertices), `receptionWork` (this document) and the planned
@@ -86,10 +87,67 @@ meaning, not a language), `keywords` (always `John` in this export), and `editio
 — a work has several editions in biblIndex while a passage has one, so edition
 belongs to the passage.
 
-Author metadata — `pinakesUrl`, `wikidataUrl`, `bnfUrl`, `cerlUrl`, life dates,
-`saint`/`blessed`, the biographical note — belongs to `person`, which currently
-allows `caption` only. Extending it is a separate task; until then
-`dateNotBefore`/`dateNotAfter` stay empty.
+## `person` (the author)
+
+Every biblIndex author is a `person`, linked as `receptionWork -writtenBy-> person`
+(437 authors; 2401 works with one author each, one with two).
+
+| property | type | from biblIndex | notes |
+|---|---|---|---|
+| `caption` | str, required | `name` | `Cyril of Alexandria`, `Athanasius of Alexandria (Ps.-)` |
+| `shortName` | str | — | hand-made, prefixes every passage caption: `Cyril of Alexandria`, `Ps.-Athanasius`, `Chrysostom (?)` |
+| `nameLatin` | str | `latinName` | |
+| `abbreviation` | str | `abbreviation` (216 of 437) | sigla, e.g. `CYR-ALE` |
+| `source` / `sourceId` / `sourceKey` / `sourceUrl` | str | `biblindex` / `id` / `biblindex:{id}` / `iri` | as on a work |
+
+`shortName` comes from `scripts/data/biblindex-author-short-names.csv`, written by
+hand: the English names run up to 62 characters (`Anonymous (author of the
+Itinerary from Bordeaux to Jerusalem)`), the sigla exist for half the authors only
+and are unreadable without a key. The conventions of the table:
+
+- the usual scholarly short form, bare where the corpus has no other bearer of the
+  name (`Origen`, `Chrysostom`, `Athanasius`, `Basil`), with the see where it has
+  (`Cyril of Alexandria` / `Cyril of Jerusalem`); `Constantinople` and, in long
+  names, `Alexandria` are cut to `Const.` / `Alex.`;
+- biblIndex's attribution markers become `Ps.-` in front (`Ps.-Athanasius`) and
+  `(?)` behind (`Origen (?)`), so the genuine author and the doubtful attributions
+  stay apart;
+- anonymous authors as `Anon.` plus what identifies them (`Anon. liturg.`,
+  `Anon. Catenae NT`), or the name scholarship uses (`Physiologus`, `Bordeaux Pilgrim`);
+- biblIndex's English slips are corrected where its Latin name is unambiguous: its
+  `Leo of Byzantium` is `Leontius Byzantinus`, its `Simesios of Cyrene` is Synesius.
+
+**Correcting biblIndex's attribution.** biblIndex sometimes files a work under the
+wrong author, and its author records can conflate two people. Two more tables fix
+that without touching the export:
+
+- `scripts/data/biblindex-work-authors.csv` (`work_id,author_ids,title,note`)
+  replaces the authors of a work. The import then links `writtenBy` to the corrected
+  person, drops the edge to the wrong one, and recomputes the fields a work takes
+  from its author — caption, `tlgAuthorId`, `dateNotBefore`/`dateNotAfter`.
+- `scripts/data/extra-authors.csv` (`id,name,latinName,shortName,tlgId,note`) holds
+  authors biblIndex does not have. Their ids are words, their persons carry
+  `source = manual` and `sourceKey = manual:<id>`.
+
+The one case so far: biblIndex's author 325, *Dionysius the Areopagite (?)*,
+mixes the Areopagite corpus (CPG 6600–6602, 33 passages; TLG 2798, which is what
+its `tlgId` says) with three dubia of Dionysius of Alexandria (CPG 1584.2, 1586,
+1603; 16 passages), and author 31, Dionysius of Alexandria, has the Areopagite's
+letters (CPG 6604–6613). The dubia now belong to the manual person *Dionysius of
+Alexandria (?)* (`Dionysius of Alex. (?)`, `tlgAuthorId` tlg2952, no dating — an
+author's life does not bound a work that may not be his), the letters to 325, whose
+`shortName` is `Ps.-Dionysius`. Its `caption` and `nameLatin` stay biblIndex's
+verbatim, inconsistent as they are.
+
+Once a person is in the graph, its `shortName` there is the one that counts: the
+import reads it back instead of the table, so a correction made in the graph
+survives a re-run, and `import_biblindex.py --update-captions` rewrites the passage
+captions after such a change.
+
+The rest of the author metadata — `pinakesUrl`, `wikidataUrl`, `bnfUrl`, `cerlUrl`,
+life dates, `saint`/`blessed`, the biographical note, the TLG number — is not on
+`person` yet; until it is, `dateNotBefore`/`dateNotAfter` and `tlgAuthorId` stay on
+the work.
 
 ## `receptionPassage`
 
@@ -97,7 +155,7 @@ allows `caption` only. Extending it is a separate task; until then
 
 | property | type | from biblIndex | notes |
 |---|---|---|---|
-| `caption` | str, required | composed | e.g. `[IO.COM] 1.4 p.86 l.25 — Jn 8:21 (bi:1608701)` |
+| `caption` | str, required | composed | `<author shortName> [<work sigla>] <locus> — <reference> (bi:<id>)`, e.g. `Cyril of Alexandria [IO.COM] 1.4 p.86 l.25 — Jn 8:21 (bi:1608701)` |
 | `sourceKey` | str | `biblindex:{quotation_id}` | identity for re-import and deduplication |
 
 The source id belongs in the caption as well: captions must be unique
