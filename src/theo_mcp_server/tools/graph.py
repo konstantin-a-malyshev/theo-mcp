@@ -1143,7 +1143,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - passageCaption — exact caption of the receptionPassage
             - analyst — who made the analysis, in one of two forms:
               `human:<name>`, e.g. "human:Jane Doe"
-              `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>]`, e.g.
+              `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>]`, e.g.
               "ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95".
               The model id is the exact one, with its version. The skill version is the
               short git commit of the skill's folder in its repository
