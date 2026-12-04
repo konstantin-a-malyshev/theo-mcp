@@ -197,8 +197,8 @@ async def test_delete_relationship(mcp_session):
     assert result.structuredContent["deleted"] is True
 
 @pytest.mark.anyio
-async def test_search_notion_groups_and_notions(mcp_session):
-    prefix = "test_search_notion_groups_and_notions"
+async def test_list_notion_groups_and_notions(mcp_session):
+    prefix = "test_list_notion_groups_and_notions"
     timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
 
     notion_group_caption = f"{prefix}_GROUP_{timestamp}"
@@ -207,7 +207,7 @@ async def test_search_notion_groups_and_notions(mcp_session):
     group_result = await mcp_session.call_tool("create_notion_group", {"caption": notion_group_caption})
     notion_result = await mcp_session.call_tool("create_notion", {"caption": notion_caption})
 
-    search_result = await mcp_session.call_tool("search_notion_groups_and_notions", {
+    search_result = await mcp_session.call_tool("list_notion_groups_and_notions", {
         "searchText": timestamp,
         "limit": 10
     })
@@ -239,8 +239,8 @@ async def test_get_verses_by_captions(mcp_session):
     assert len(dicts) == 3
 
 @pytest.mark.anyio
-async def test_get_quotations_by_status(mcp_session):
-    result = await mcp_session.call_tool("get_quotations_by_status", {"status": "new", "limit": 5})
+async def test_list_quotations_by_status(mcp_session):
+    result = await mcp_session.call_tool("list_quotations_by_status", {"status": "new", "limit": 5})
     dicts = result.structuredContent.get("result")
 
     print(json.dumps(dicts, indent=2, ensure_ascii=False))
@@ -347,7 +347,7 @@ async def test_quotation_lifecycle(mcp_session):
     assert updated_quotation["status"] == "processed"
 
     list_result = await mcp_session.call_tool(
-        "get_quotations_by_status",
+        "list_quotations_by_status",
         {"status": "processed", "limit": 50},
     )
     quotations = list_result.structuredContent.get("result")
@@ -527,7 +527,7 @@ async def test_reception_work_and_passage(mcp_session):
     assert updated.structuredContent["certainty"] == "uncertain"
 
     search_result = await mcp_session.call_tool(
-        "search_reception_works_and_passages", {"searchText": f"{prefix}_", "limit": 10}
+        "list_reception_works_and_passages", {"searchText": f"{prefix}_", "limit": 10}
     )
     found = {row["caption"] for row in search_result.structuredContent["result"]}
     assert {work_caption, passage_caption} <= found
@@ -659,21 +659,21 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert updated["contextPurpose"] == "checked"
 
         listed = (await mcp_session.call_tool(
-            "get_reception_passage_analyses", {"passageCaption": passage_caption}
+            "list_reception_passage_analyses", {"passageCaption": passage_caption}
         )).structuredContent
         assert listed["total"] == 1
         assert listed["analyses"][0]["caption"] == caption
         assert listed["analyses"][0]["receptionPassage"]["caption"] == passage_caption
 
         by_analyst = (await mcp_session.call_tool(
-            "get_reception_passage_analyses",
+            "list_reception_passage_analyses",
             {"analyst": "skill=refine-reception-classification@test", "classificationVersion": "0.4"},
         )).structuredContent
         assert caption in {a["caption"] for a in by_analyst["analyses"]}
 
         for with_failures, expected in ((True, 1), (False, 0)):
             filtered = (await mcp_session.call_tool(
-                "get_reception_passage_analyses",
+                "list_reception_passage_analyses",
                 {"passageCaption": passage_caption, "withFailures": with_failures},
             )).structuredContent
             assert filtered["total"] == expected
@@ -694,14 +694,14 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
 
 
 async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
-    """Page through get_reception_works and return the captions it yields."""
+    """Page through list_reception_works and return the captions it yields."""
     captions = []
     offset = 0
     while True:
         args = {"offset": offset, "limit": page}
         if hasCorpusPath is not None:
             args["hasCorpusPath"] = hasCorpusPath
-        result = await mcp_session.call_tool("get_reception_works", args)
+        result = await mcp_session.call_tool("list_reception_works", args)
         rows = result.structuredContent["result"]
         captions.extend(row["caption"] for row in rows)
         if len(rows) < page:
@@ -710,7 +710,7 @@ async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
 
 
 @pytest.mark.anyio
-async def test_get_reception_works_by_corpus_path(mcp_session):
+async def test_list_reception_works_by_corpus_path(mcp_session):
     timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     matched_caption = f"test_reception_works_MATCHED_{timestamp}"
     unmatched_caption = f"test_reception_works_UNMATCHED_{timestamp}"
@@ -741,8 +741,8 @@ async def test_get_reception_works_by_corpus_path(mcp_session):
         assert {matched_caption, unmatched_caption} <= set(every)
 
         # offset/limit cut consecutive, non-overlapping windows of that same order
-        first = await mcp_session.call_tool("get_reception_works", {"offset": 0, "limit": 3})
-        second = await mcp_session.call_tool("get_reception_works", {"offset": 2, "limit": 3})
+        first = await mcp_session.call_tool("list_reception_works", {"offset": 0, "limit": 3})
+        second = await mcp_session.call_tool("list_reception_works", {"offset": 2, "limit": 3})
         first_captions = [row["caption"] for row in first.structuredContent["result"]]
         second_captions = [row["caption"] for row in second.structuredContent["result"]]
         assert first_captions == every[:3]
@@ -752,7 +752,7 @@ async def test_get_reception_works_by_corpus_path(mcp_session):
         assert every == sorted(every)
 
         for bad_args in ({"offset": -1}, {"limit": 0}):
-            bad_result = await mcp_session.call_tool("get_reception_works", bad_args)
+            bad_result = await mcp_session.call_tool("list_reception_works", bad_args)
             assert bad_result.isError
     finally:
         for caption in (matched_caption, unmatched_caption):
@@ -763,14 +763,14 @@ async def test_get_reception_works_by_corpus_path(mcp_session):
 
 
 async def _range_captions(mcp_session, args):
-    """`(total, captions)` of one `get_reception_passages_by_verse_range` call."""
-    result = await mcp_session.call_tool("get_reception_passages_by_verse_range", args)
+    """`(total, captions)` of one `list_reception_passages_by_verse_range` call."""
+    result = await mcp_session.call_tool("list_reception_passages_by_verse_range", args)
     payload = result.structuredContent
     return payload["total"], [p["caption"] for p in payload["passages"]]
 
 
 @pytest.mark.anyio
-async def test_get_reception_passages_by_verse_range(mcp_session):
+async def test_list_reception_passages_by_verse_range(mcp_session):
     prefix = "test_passages_by_range"
     timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
 
@@ -822,7 +822,7 @@ async def test_get_reception_passages_by_verse_range(mcp_session):
         assert {direct_caption, via_group_caption} <= set(captions)
         # the containing work travels with each passage
         page = await mcp_session.call_tool(
-            "get_reception_passages_by_verse_range",
+            "list_reception_passages_by_verse_range",
             {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 1000},
         )
         mine = next(p for p in page.structuredContent["passages"] if p["caption"] == direct_caption)
@@ -883,7 +883,7 @@ async def test_get_reception_passages_by_verse_range(mcp_session):
             {"startVerseCaption": "No Such 1:1"},
         )
         for args in bad_args:
-            bad_result = await mcp_session.call_tool("get_reception_passages_by_verse_range", args)
+            bad_result = await mcp_session.call_tool("list_reception_passages_by_verse_range", args)
             assert bad_result.isError, args
     finally:
         for tool, caption in (
@@ -995,7 +995,7 @@ async def test_person_lifecycle(mcp_session):
         works = person.structuredContent["relationships"]["writtenBy"]
         assert [w["caption"] for w in works] == [work_caption]
 
-        found = await mcp_session.call_tool("search_persons", {"searchText": person_caption})
+        found = await mcp_session.call_tool("list_persons", {"searchText": person_caption})
         assert [p["caption"] for p in found.structuredContent["result"]] == [person_caption]
     finally:
         await mcp_session.call_tool("delete_reception_work_by_caption", {"caption": work_caption})

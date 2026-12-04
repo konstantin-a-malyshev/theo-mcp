@@ -257,7 +257,7 @@ different versions of the classification. An analysis is a record of one act of
 classification, so a re-analysis is a new vertex, never an overwrite; the update
 tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 `delete_..._by_caption` `reception_passage_analysis`, and
-`get_reception_passage_analyses` (by passage, analyst, version).
+`list_reception_passage_analyses` (by passage, analyst, version).
 
 | Property | Meaning |
 |---|---|
@@ -329,7 +329,7 @@ apart from value ids, which are kebab-case.
 
 The server keeps `failedDimensions`, the ids of the dimensions carrying a
 marker, as a property of its own, recomputed on every change of the
-dimensions; `get_reception_passage_analyses(withFailures=true)` selects the
+dimensions; `list_reception_passage_analyses(withFailures=true)` selects the
 analyses that have one. The reason for a failure goes into `analystNotes`: together they
 are the material for the next revision of the classification.
 
@@ -345,7 +345,7 @@ are the material for the next revision of the classification.
   no skill drove the analysis.
 
 The `; key=value` form keeps the field readable and lets
-`get_reception_passage_analyses(analyst="model=claude-opus-5-5")` pick out a
+`list_reception_passage_analyses(analyst="model=claude-opus-5-5")` pick out a
 family of analysts by substring.
 
 **The server trusts the analyst.** The classification changes often —

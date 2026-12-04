@@ -25,7 +25,6 @@ from ..gremlin_helpers import (
     get_unique_vertex_id_by_caption,
     create_edge,
     search_vertices,
-    list_reception_works,
     find_reception_passages_by_verse_range,
     flatten_value_map,
     update_vertex_properties_by_caption,
@@ -34,7 +33,6 @@ from ..gremlin_helpers import (
     create_reception_passage_analysis as create_analysis,
     read_reception_passage_analysis,
     update_reception_passage_analysis as update_analysis,
-    list_reception_passage_analyses,
 )
 from .. import reception_classification as rc
 from ..validation import normalize_edge_label, normalize_label, validate_and_fix_properties
@@ -538,7 +536,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
         
     @mcp.tool()
-    def search_notion_groups_and_notions(
+    def list_notion_groups_and_notions(
         ctx: Context[ServerSession, AppContext],
         searchText: str,
         limit: int = 100
@@ -600,7 +598,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
         
     @mcp.tool()
-    def get_quotations_by_status(
+    def list_quotations_by_status(
         ctx: Context[ServerSession, AppContext], 
         status: str, 
         limit: int
@@ -813,7 +811,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def search_persons(
+    def list_persons(
         ctx: Context[ServerSession, AppContext],
         searchText: str,
         limit: int = 100
@@ -1032,7 +1030,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def search_reception_works_and_passages(
+    def list_reception_works_and_passages(
         ctx: Context[ServerSession, AppContext],
         searchText: str,
         limit: int = 100
@@ -1045,7 +1043,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def get_reception_passages_by_verse_range(
+    def list_reception_passages_by_verse_range(
         ctx: Context[ServerSession, AppContext],
         startVerseCaption: str,
         endVerseCaption: str | None = None,
@@ -1086,7 +1084,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def get_reception_works(
+    def list_reception_works(
         ctx: Context[ServerSession, AppContext],
         hasCorpusPath: bool | None = None,
         offset: int = 0,
@@ -1104,7 +1102,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         """
         try:
             g = get_g(ctx)
-            return list_reception_works(g, hasCorpusPath, offset, limit)
+            return gremlin_helpers.list_reception_works(g, hasCorpusPath, offset, limit)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1223,7 +1221,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
         `classification` holds the dimensions keyed by dimension id; `receptionPassage`
         is {internal_id, caption} of the analysed passage. To find the analyses of a
-        passage, use `get_reception_passage_analyses` with `passageCaption`.
+        passage, use `list_reception_passage_analyses` with `passageCaption`.
         """
         try:
             g = get_g(ctx)
@@ -1275,7 +1273,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def get_reception_passage_analyses(
+    def list_reception_passage_analyses(
         ctx: Context[ServerSession, AppContext],
         passageCaption: str | None = None,
         analyst: str | None = None,
@@ -1299,7 +1297,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         """
         try:
             g = get_g(ctx)
-            return list_reception_passage_analyses(
+            return gremlin_helpers.list_reception_passage_analyses(
                 g, passageCaption, analyst, classificationVersion, offset, limit, withFailures
             )
         except Exception:
