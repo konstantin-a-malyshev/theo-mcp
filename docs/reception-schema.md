@@ -288,6 +288,7 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `contextQuestion` | short: the implied question the unit answers |
 | `contextAnswer` | short: the unit's answer to it |
 | `contextRejectedAnswer` | short: the implied alternative answer the unit refutes |
+| `referenceExegesis` | the meanings the passage draws from Scripture that are not evident from the text itself, one per line; `—` if none |
 | `strainedDimensions` | dimension ids whose value fits only with strain (`~` in the skill) |
 | `opponents` | the individual opponents, `<family or kind>: <name>`, `"; "`-separated — the classification records only families and leaves the persons to the analysis |
 | `evidence` | the lines and words each value rests on, one line per dimension |

@@ -984,6 +984,7 @@ ANALYSIS_EXTRA_PROPS = (
     "contextQuestion",
     "contextAnswer",
     "contextRejectedAnswer",
+    "referenceExegesis",
     "strainedDimensions",
     "opponents",
     "evidence",

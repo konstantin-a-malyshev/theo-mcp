@@ -158,6 +158,8 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "contextQuestion",         # the implied question the unit answers
     "contextAnswer",           # the unit's answer to it
     "contextRejectedAnswer",   # the implied alternative answer the unit refutes
+    # meanings the passage draws from Scripture beyond the evident, free text; "—" if none
+    "referenceExegesis",
     # dimensions whose value fits only with strain (~); a dimension the analyst
     # could not apply carries a failure marker instead (`!no-fit`, ...)
     "strainedDimensions",

@@ -589,6 +589,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                     "contextQuestion": "как восходят к Отцу?",
                     "contextAnswer": "через ступени-наименования Сына",
                     "contextRejectedAnswer": "к Отцу можно прийти минуя Сына",
+                    "referenceExegesis": "—",
                     "strainedDimensions": ["R.function"],
                     "opponents": ["gnostics: Heracleon"],
                     "evidence": "R.wording: 305.30",
@@ -623,6 +624,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert analysis["textAfter"] == "τὰ μετὰ ταῦτα"
         assert "▶" in analysis["translationEn"]
         assert "▶" in analysis["translationRu"]
+        assert analysis["referenceExegesis"] == "—"
         assert analysis["tokensInput"] == 12
         assert analysis["tokensCacheWrite5m"] == 0
         assert analysis["tokensCacheWrite1h"] == 3456

@@ -1222,6 +1222,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
               - contextQuestion — the implied question the unit answers
               - contextAnswer — the unit's answer to that question
               - contextRejectedAnswer — the implied alternative answer the unit refutes
+            and the exegesis of the reference:
+              - referenceExegesis — the meanings the passage draws from Scripture that
+                are not evident from the text itself, one per line; "—" if none
               and the rest of the analysis:
               - strainedDimensions — dimension ids whose value fits only with strain (~)
               - opponents — the individual opponents, "; "-separated, each as
