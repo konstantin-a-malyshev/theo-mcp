@@ -34,7 +34,10 @@ ALLOWED_EDGE_LABELS: set[str] = {
 
 # A pre-critical work that receives Scripture (patristic, rabbinic, medieval …).
 # `corpusPath` is the one field that proves the link to the normalized corpus is
-# established; `ctsUrn` is read out of that file, never guessed. `tlgAuthorId` is
+# established; `ctsUrn` is read out of that file, never guessed. `corpusLocator`
+# says how the passages' printed-edition coordinates are read in that file: a JSON
+# object whose format is theo-research's `docs/corpus-locator.md`; the server only
+# checks that it is one. `tlgAuthorId` is
 # **temporary** — raw material for the semi-automatic corpus matching, duplicated
 # from the author; the source of truth moves to `person` once it carries fields.
 RECEPTION_WORK_PROPS: set[str] = {
@@ -46,6 +49,7 @@ RECEPTION_WORK_PROPS: set[str] = {
     "ctsUrn",
     "tlgAuthorId",
     "corpusPath",
+    "corpusLocator",
     "clavis",
     "dateNotBefore",
     "dateNotAfter",
@@ -68,6 +72,7 @@ RECEPTION_PASSAGE_PROPS: set[str] = {
     "editionName",
     "locusStart",
     "locusEnd",
+    "locusLevels",
     "pageStart",
     "pageEnd",
     "subpageStart",
@@ -188,6 +193,10 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionPassage": {"caption"},
     "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
 }
+
+# The logical levels of a biblIndex locus, in the order `locusStart` joins them.
+# `locusLevels` names the ones a passage's locus holds, e.g. `book.paragraph`.
+LOCUS_LEVELS: tuple[str, ...] = ("book", "chapter", "paragraph")
 
 # Values accepted by the controlled-vocabulary properties of receptionPassage.
 # `sourceTags` keeps the source's own vocabulary verbatim instead.

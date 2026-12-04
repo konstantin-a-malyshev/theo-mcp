@@ -468,6 +468,7 @@ async def test_reception_work_and_passage(mcp_session):
                 "language": "grc",
                 "fragmentary": "False",
                 "dateNotBefore": "150",
+                "corpusLocator": {"locus": {"levels": {"chapter": "chapter", "paragraph": "section"}}},
             },
         },
     )
@@ -476,6 +477,8 @@ async def test_reception_work_and_passage(mcp_session):
     assert created_work["tlgAuthorId"] == "tlg0645"
     assert created_work["fragmentary"] is False
     assert created_work["dateNotBefore"] == 150
+    locator = '{"locus":{"levels":{"chapter":"chapter","paragraph":"section"}}}'
+    assert created_work["corpusLocator"] == locator
 
     passage_result = await mcp_session.call_tool(
         "create_reception_passage",
@@ -487,6 +490,7 @@ async def test_reception_work_and_passage(mcp_session):
                 "referenceType": "quotation",
                 "edition": "Goodspeed",
                 "locusStart": "2.1",
+                "locusLevels": "chapter.paragraph",
                 "pageStart": "26",
                 "lineStart": "1",
                 "ctsUrn": "urn:cts:greekLit:tlg0645.tlg001:2.1.1",
@@ -502,6 +506,7 @@ async def test_reception_work_and_passage(mcp_session):
     created_passage = passage_result.structuredContent["created"]
     assert created_passage["label"] == "receptionPassage"
     assert created_passage["pageStart"] == 26
+    assert created_passage["locusLevels"] == "chapter.paragraph"
 
     get_result = await mcp_session.call_tool(
         "get_reception_passage_by_caption", {"caption": passage_caption}
@@ -518,6 +523,7 @@ async def test_reception_work_and_passage(mcp_session):
     assert passage["receptionWork"]["tlgAuthorId"] == "tlg0645"
     assert passage["receptionWork"]["ctsUrn"] == "urn:cts:greekLit:tlg0645.tlg001"
     assert passage["receptionWork"]["corpusPath"].endswith("tlg0645.001_Apologia.xml")
+    assert passage["receptionWork"]["corpusLocator"] == locator
 
     updated = await mcp_session.call_tool(
         "update_reception_passage",
@@ -799,7 +805,10 @@ async def test_list_reception_passages_by_verse_range(mcp_session):
         },
     )
 
-    await mcp_session.call_tool("create_reception_work", {"caption": work_caption})
+    await mcp_session.call_tool(
+        "create_reception_work",
+        {"caption": work_caption, "properties": {"corpusLocator": '{"none": "test"}'}},
+    )
     await mcp_session.call_tool(
         "create_verse_group", {"caption": group_caption, "relationships": {"contains": [end_verse]}}
     )
@@ -827,6 +836,7 @@ async def test_list_reception_passages_by_verse_range(mcp_session):
         )
         mine = next(p for p in page.structuredContent["passages"] if p["caption"] == direct_caption)
         assert mine["receptionWork"]["caption"] == work_caption
+        assert mine["receptionWork"]["corpusLocator"] == '{"none":"test"}'
         assert any(t["caption"] == start_verse for t in mine["refersTo"])
 
         # without the verseGroup hop only the passage naming a verse of the range is left

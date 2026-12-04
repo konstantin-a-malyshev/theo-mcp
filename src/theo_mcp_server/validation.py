@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .schema import (
     ALLOWED_EDGE_LABELS,
     ALLOWED_PROPS,
     LABELS_CANON,
+    LOCUS_LEVELS,
     RECEPTION_PASSAGE_ENUMS,
     REQUIRED_PROPS,
 )
@@ -47,6 +49,36 @@ def _coerce_bool(key: str, value: Any) -> bool:
     if text in _FALSE:
         return False
     raise ValueError(f"Property '{key}' must be a boolean, got {value!r}")
+
+
+def _coerce_corpus_locator(value: Any) -> str:
+    """A receptionWork's corpusLocator, stored as compact JSON on one line.
+
+    Its format belongs to theo-research (`docs/corpus-locator.md`) and is checked
+    there; the server only makes sure it is a JSON object. A dict is accepted too,
+    so a caller need not escape JSON by hand.
+    """
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Property 'corpusLocator' must be a JSON object: {exc}") from None
+    else:
+        parsed = value
+    if not isinstance(parsed, dict) or not parsed:
+        raise ValueError(f"Property 'corpusLocator' must be a non-empty JSON object, got {value!r}")
+    return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+
+
+def _check_locus_levels(value: Any) -> str:
+    """Which biblIndex levels locusStart/locusEnd hold, dotted, in biblIndex order."""
+    parts = str(value).strip().split(".")
+    if len(set(parts)) != len(parts) or [lvl for lvl in LOCUS_LEVELS if lvl in parts] != parts:
+        raise ValueError(
+            f"Property 'locusLevels' must be some of {'.'.join(LOCUS_LEVELS)}, dotted, "
+            f"in that order; got {value!r}"
+        )
+    return ".".join(parts)
 
 
 def normalize_label(label: str) -> str:
@@ -96,6 +128,12 @@ def validate_and_fix_properties(label: str, props: dict[str, Any], require_requi
     for k in BOOL_PROPS.get(label, ()):
         if k in out and out[k] is not None:
             out[k] = _coerce_bool(k, out[k])
+
+    if label == "receptionWork" and out.get("corpusLocator") not in (None, ""):
+        out["corpusLocator"] = _coerce_corpus_locator(out["corpusLocator"])
+
+    if label == "receptionPassage" and out.get("locusLevels") not in (None, ""):
+        out["locusLevels"] = _check_locus_levels(out["locusLevels"])
 
     if label == "receptionPassage":
         for k, allowed_values in RECEPTION_PASSAGE_ENUMS.items():

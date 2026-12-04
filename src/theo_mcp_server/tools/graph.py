@@ -846,6 +846,12 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - ctsUrn — work-level CTS URN, e.g. "urn:cts:greekLit:tlg2042.tlg005".
               Read it from the `<idno type="CTS-URN">` of that file, do not guess it.
               For several files: their URNs, "; "-separated, in the corpusPath order.
+            - corpusLocator — how the passages' coordinates (edition, locus, page, line,
+              as biblIndex gives them) are read in the corpusPath file: a JSON object,
+              passed as an object or a JSON string, stored as compact JSON. Its format
+              is theo-research's docs/corpus-locator.md, e.g.
+              {"page": {"marked": "div", "volume": "2", "line": "n"}}.
+              The server checks only that it is a JSON object.
             - tlgAuthorId — TLG author number, padded, e.g. "tlg2042" (temporary field:
               raw material for matching the work to the corpus)
             - clavis — external identifier, e.g. "CPG5208"
@@ -931,6 +937,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             Optional `properties` — the locus as the source prints it:
             - edition, editionName — sigla and name of the edition, e.g. "SC130"
             - locusStart, locusEnd — logical path within the work, dotted: "1.4", "OS.1.12"
+            - locusLevels — which biblIndex levels that path holds, dotted, in the order
+              book, chapter, paragraph: "chapter.paragraph" for "16.38". Without it
+              "16.38" could also be book.paragraph. Applies to locusStart and locusEnd.
             - pageStart, pageEnd, lineStart, lineEnd — integers
             - subpageStart, subpageEnd — column within the page, e.g. "A" for PL col. 312A
             - citation — the source's own composite label, kept verbatim
@@ -986,8 +995,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         Get a reception passage by caption, with all its relationships.
 
         The response also carries a `receptionWork` summary — caption, tlgAuthorId,
-        corpusPath and ctsUrn of the containing work — which is what locates the
-        passage in the normalized corpus. It is null when the passage is not
+        corpusPath, ctsUrn and corpusLocator of the containing work — which is what
+        locates the passage in the normalized corpus. It is null when the passage is not
         contained in any reception work.
         """
         try:
@@ -1072,8 +1081,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
             paged: `offset` items skipped, at most `limit` returned, ordered by caption.
             `total` is the number of distinct passages of the whole range, which tells
             you how far to page. Each passage carries its own properties, a
-            `receptionWork` summary (caption, corpusPath, ctsUrn) of the work it belongs
-            to, and `refersTo` — the verses and verse groups it actually points at.
+            `receptionWork` summary (caption, corpusPath, ctsUrn, corpusLocator) of the
+            work it belongs to, and `refersTo` — the verses and verse groups it actually points at.
         """
         try:
             g = get_g(ctx)

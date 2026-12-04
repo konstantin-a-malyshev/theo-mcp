@@ -71,6 +71,7 @@ Hence two rules:
 | `ctsUrn` | str | — | work level, e.g. `urn:cts:greekLit:tlg2042.tlg005`. **Read from the file's `<idno type="CTS-URN">`, never guessed**. Several, separated by `"; "`, when `corpusPath` lists several files |
 | `tlgAuthorId` | str | `tlgId` of the author | padded with the prefix: `tlg2042`, `tlg0645` — the form that prefixes both the corpus folder and the URN. **Temporary**: denormalised from the author so bulk matching need not walk edges; the source of truth moves to `person` once it carries fields |
 | `corpusPath` | str | — | see above |
+| `corpusLocator` | str (JSON object) | — | how the passages' printed-edition coordinates (`edition`, `locus*`, `page*`, `subpage*`, `line*`) are read in the `corpusPath` file: whether the pages are the file's, which volume, from where a line counts, which of the file's divisions each biblIndex locus level is. Format and vocabulary: theo-research `docs/corpus-locator.md`. The server checks only that it is a JSON object, and stores it as compact JSON; accepted as an object or a string. Returned in the `receptionWork` summary of every passage |
 | `clavis` | str | `clavisNumbers` (92%) | e.g. `CPG5208`, an external authority id |
 | `dateNotBefore` | int | from the author | reception cannot be ordered in time without it |
 | `dateNotAfter` | int | from the author | |
@@ -171,6 +172,7 @@ ENABLED) — without it every re-import row would scan the graph. See
 |---|---|---|
 | `edition` / `editionName` | str | `edition` / `edition_name`, e.g. `SC130` |
 | `locusStart` / `locusEnd` | str | logical path, dotted: `OS.1.4`, `1.1`, or empty |
+| `locusLevels` | str | which of `pos_*_book`/`chapter`/`paragraph` the path holds, dotted, in that order: `chapter.paragraph` for `16.38`. The end's levels are the start's or none (true of the whole export) |
 | `pageStart` / `pageEnd` | int | `pos_*_page` (99%) |
 | `subpageStart` / `subpageEnd` | str | `pos_*_subpage` — column, e.g. `A` of PL col. 312A (19%) |
 | `lineStart` / `lineEnd` | int | `pos_*_line` (99% / 86%) |
@@ -181,7 +183,10 @@ properties: more than a dozen different level combinations occur in the data, so
 one column per level would leave two thirds of every row empty. A dotted path is
 also how classicists cite, and it supports prefix search
 (`TextP.startingWith("3.")` finds book 3). The cost is that chapters cannot be
-sorted numerically.
+sorted numerically, and that the empty levels are dropped: `16.38` may be
+chapter.paragraph or book.paragraph, and 44 of the works matched to the corpus mix
+such forms. `locusLevels` keeps the level names, which is what a `corpusLocator`
+maps onto the file's divisions.
 
 **Resolved pointer into the corpus**
 

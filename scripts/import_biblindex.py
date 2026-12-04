@@ -11,6 +11,8 @@ passage caption. Once a person exists, its `shortName` in the graph wins over th
 table, so a name corrected by hand survives re-runs. `--update-captions` rewrites
 the captions of passages that are already in the graph to the current form —
 after a `shortName` changed, or to bring old passages up to date.
+`--update-locus-levels` likewise sets `locusLevels` on passages imported before
+the property existed.
 
 Missing `verseGroup` vertices are created, and every group the import links to is
 itself linked to its verses (`verseGroup -contains-> verse`), including groups that
@@ -26,6 +28,7 @@ Dry run by default; `--apply` writes.
     python scripts/import_biblindex.py --work-id 7978 --apply          # one work first
     python scripts/import_biblindex.py --apply --log tmp/import.json   # everything
     python scripts/import_biblindex.py --update-captions --apply       # re-caption
+    python scripts/import_biblindex.py --update-locus-levels --apply   # backfill locusLevels
 
 Identity and re-runs: every vertex carries `sourceKey` (`biblindex:<id>`), which is
 backed by the `bySourceKey` composite index. A re-run skips what is already there,
@@ -51,6 +54,7 @@ from gremlin_python.process.graph_traversal import GraphTraversalSource, __
 from gremlin_python.process.traversal import P, T
 
 from theo_mcp_server.gremlin_client import _is_closed_connection_error, get_g_for_tests
+from theo_mcp_server.schema import LOCUS_LEVELS
 from theo_mcp_server.validation import validate_and_fix_properties
 
 SOURCE = "biblindex"
@@ -253,9 +257,18 @@ def work_props(
 
 def locus(row: dict[str, str], side: str) -> str:
     """The logical path as a dotted string, e.g. `OS.1.4` — empty when absent."""
-    parts = [row[f"pos_{side}_{level}"].strip()
-             for level in ("book", "chapter", "paragraph")]
+    parts = [row[f"pos_{side}_{level}"].strip() for level in LOCUS_LEVELS]
     return ".".join(part for part in parts if part)
+
+
+def locus_levels(row: dict[str, str]) -> str:
+    """Which levels `locus` joined, e.g. `chapter.paragraph` for `16.38` — empty when none.
+
+    `locus` drops the empty levels, so without this `16.38` could as well be
+    book.paragraph. The end of a locus has the levels of its start or none at all
+    (checked on the whole export), so one value serves both.
+    """
+    return ".".join(level for level in LOCUS_LEVELS if row[f"pos_start_{level}"].strip())
 
 
 def as_int(value: str) -> int | None:
@@ -310,6 +323,7 @@ def passage_props(
         "editionName": row["edition_name"].strip(),
         "locusStart": locus(row, "start"),
         "locusEnd": locus(row, "end"),
+        "locusLevels": locus_levels(row),
         "subpageStart": row["pos_start_subpage"].strip(),
         "subpageEnd": row["pos_end_subpage"].strip(),
         "citation": row["position"].strip(),
@@ -451,6 +465,19 @@ def load_passages(g: GraphTraversalSource) -> dict[str, tuple[int, str]]:
         .toList()
     )
     return {row["k"]: (int(row["id"]), row["caption"]) for row in rows}
+
+
+def load_passage_locus_levels(g: GraphTraversalSource) -> dict[str, tuple[int, str]]:
+    """`{sourceKey: (internal id, locusLevels or "")}` of the receptionPassages in the graph."""
+    rows = (
+        g.V().has("type", "receptionPassage").has("sourceKey")
+        .project("k", "id", "levels")
+        .by("sourceKey")
+        .by(T.id)
+        .by(__.coalesce(__.values("locusLevels"), __.constant("")))
+        .toList()
+    )
+    return {row["k"]: (int(row["id"]), row["levels"]) for row in rows}
 
 
 def load_person_short_names(g: GraphTraversalSource) -> dict[str, str]:
@@ -693,9 +720,14 @@ def unlink_edges(g: GraphTraversalSource, label: str, pairs: list[tuple[int, int
 
 def set_captions(g: GraphTraversalSource, batch: list[tuple[int, str]]) -> None:
     """Set the caption of one request worth of vertices, `(internal id, caption)`."""
+    set_property(g, "caption", batch)
+
+
+def set_property(g: GraphTraversalSource, key: str, batch: list[tuple[int, Any]]) -> None:
+    """Set one property on one request worth of vertices, `(internal id, value)`."""
     t = g
-    for vertex_id, caption in batch:
-        t = t.V(vertex_id).property("caption", caption)
+    for vertex_id, value in batch:
+        t = t.V(vertex_id).property(key, value)
     t.iterate()
 
 
@@ -711,6 +743,8 @@ async def main() -> int:
     parser.add_argument("--limit", type=int, help="import at most this many quotations")
     parser.add_argument("--update-captions", action="store_true",
                         help="also rewrite captions of passages already in the graph")
+    parser.add_argument("--update-locus-levels", action="store_true",
+                        help="also set locusLevels on passages already in the graph")
     parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
     parser.add_argument("--log", help="write a JSON report to this file")
     args = parser.parse_args()
@@ -755,6 +789,7 @@ async def main() -> int:
 
     existing_work_ids = load_keyed_ids(g, "receptionWork", "sourceKey")
     existing_passages = load_passages(g)
+    existing_levels = load_passage_locus_levels(g) if args.update_locus_levels else {}
     existing_person_ids = load_keyed_ids(g, "person", "sourceKey")
     graph_short_names = load_person_short_names(g)
     existing_written_by = load_written_by(g)
@@ -850,6 +885,7 @@ async def main() -> int:
     unparsed_pages = 0
     caption_updates: list[tuple[int, str]] = []
     caption_examples: list[tuple[str, str]] = []
+    levels_updates: list[tuple[int, str]] = []
 
     for row in rows:
         source_key = f"{SOURCE}:{row['quotation_id']}"
@@ -868,6 +904,11 @@ async def main() -> int:
                     caption_updates.append((vertex_id, new))
                     if len(caption_examples) < 3:
                         caption_examples.append((old, new))
+            if args.update_locus_levels:
+                vertex_id, old_levels = existing_levels[source_key]
+                new_levels = locus_levels(row)
+                if new_levels and new_levels != old_levels:
+                    levels_updates.append((vertex_id, new_levels))
             continue
 
         props = validate_and_fix_properties(
@@ -928,6 +969,10 @@ async def main() -> int:
         print(f"captions to update  : {len(caption_updates)}")
         for old, new in caption_examples:
             print(f"                      {old}\n                   -> {new}")
+    if args.update_locus_levels:
+        print(f"locusLevels to set  : {len(levels_updates)}"
+              + (f" ({Counter(v for _, v in levels_updates).most_common(1)[0][0]} the commonest)"
+                 if levels_updates else ""))
     print(f"verseGroups to create: {len(groups_needed)}")
     print(f"passages to create  : {len(planned)}")
     print(f"passages skipped    : {skipped_existing} (already in the graph)")
@@ -956,6 +1001,7 @@ async def main() -> int:
         "persons_created": 0,
         "written_by_edges": 0,
         "captions_updated": 0,
+        "locus_levels_set": 0,
         "verse_groups_created": 0,
         "group_member_edges": 0,
         "passages_created": 0,
@@ -1028,6 +1074,21 @@ async def main() -> int:
                     set_captions(writer.g, batch)  # setting a value twice is harmless
                 report["captions_updated"] += len(batch)
                 print(f"  {report['captions_updated']}/{len(caption_updates)}",
+                      end="\r", flush=True)
+            print()
+
+        if levels_updates:
+            print(f"setting locusLevels on {len(levels_updates)} passages…")
+            for batch in chunks(levels_updates, EDGE_BATCH_SIZE):
+                try:
+                    set_property(writer.g, "locusLevels", batch)
+                except Exception as exc:
+                    if not _is_closed_connection_error(exc):
+                        raise
+                    await writer._reconnect()
+                    set_property(writer.g, "locusLevels", batch)  # setting twice is harmless
+                report["locus_levels_set"] += len(batch)
+                print(f"  {report['locus_levels_set']}/{len(levels_updates)}",
                       end="\r", flush=True)
             print()
 
@@ -1107,6 +1168,7 @@ async def main() -> int:
           f"persons +{report['persons_created']}, "
           f"writtenBy +{report['written_by_edges']}, "
           f"captions updated {report['captions_updated']}, "
+          f"locusLevels set {report['locus_levels_set']}, "
           f"verseGroups +{report['verse_groups_created']}, "
           f"passages +{report['passages_created']}, "
           f"group member edges +{report['group_member_edges']}.")

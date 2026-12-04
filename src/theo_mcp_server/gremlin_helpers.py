@@ -267,7 +267,7 @@ def read_vertex_with_edges(g: GraphTraversalSource, id: int) -> dict[str, Any]:
     return vertex
 
 # Fields of the containing receptionWork that are returned alongside a passage.
-RECEPTION_WORK_SUMMARY_PROPS = ("caption", "tlgAuthorId", "corpusPath", "ctsUrn")
+RECEPTION_WORK_SUMMARY_PROPS = ("caption", "tlgAuthorId", "corpusPath", "ctsUrn", "corpusLocator")
 
 
 def read_reception_passage_with_work(g: GraphTraversalSource, id: int) -> dict[str, Any]:
@@ -656,7 +656,7 @@ def move_notion_to_group(
 MAX_VERSE_RANGE = 1000
 
 # Fields of the containing receptionWork returned next to each passage of a range.
-RANGE_WORK_SUMMARY_PROPS = ("caption", "corpusPath", "ctsUrn")
+RANGE_WORK_SUMMARY_PROPS = ("caption", "corpusPath", "ctsUrn", "corpusLocator")
 
 
 def _locate_verse(g: GraphTraversalSource, caption: str) -> dict[str, Any]:

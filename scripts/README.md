@@ -38,6 +38,7 @@ python scripts/import_biblindex.py                          # dry run, everythin
 python scripts/import_biblindex.py --work-id 7978 --apply   # one work first
 python scripts/import_biblindex.py --apply --log tmp/import.json
 python scripts/import_biblindex.py --update-captions --apply   # re-caption existing passages
+python scripts/import_biblindex.py --update-locus-levels --apply   # backfill locusLevels
 ```
 
 What it does and does not do:
@@ -85,6 +86,9 @@ What it does and does not do:
   is changed in the graph; it is how the 72 466 passages imported before authors
   existed got their prefix (December 2026). The dry run shows how many change and
   a few examples.
+- **`--update-locus-levels`** sets `locusLevels` on passages that are already in the
+  graph, where it is missing or differs. Passages imported before the property
+  existed (December 2026) get it this way; new ones get it on import.
 - The link target is built from the structured `start_*`/`end_*` columns, not from
   the `reference` string: some references carry a stray space (`Jn 14: 23`) and
   would not match a caption. `reference` is still stored verbatim.
