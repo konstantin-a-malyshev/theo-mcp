@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from gremlin_python.process.graph_traversal import __
@@ -12,6 +13,8 @@ from .gremlin_client import AppContext, get_g
 from .schema import LABELS_CANON
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
+
+logger = logging.getLogger(__name__)
 
 # Valid quotation statuses
 VALID_QUOTATION_STATUSES = ["new", "suspended", "processed"]
@@ -645,7 +648,7 @@ def move_notion_to_group(
 
 
 
-# --- reception passages by verse range ---------------------------------------
+# --- reception passage listing -----------------------------------------------
 
 # How many verses one range query may cover. The limit is about what the *result*
 # costs, not the range: every passage of the range goes through one server-side
@@ -655,8 +658,8 @@ def move_notion_to_group(
 # the Gremlin server then needs a restart. Refusing the query here is the guard.
 MAX_VERSE_RANGE = 1000
 
-# Fields of the containing receptionWork returned next to each passage of a range.
-RANGE_WORK_SUMMARY_PROPS = ("caption", "corpusPath", "ctsUrn", "corpusLocator")
+# Fields of the containing receptionWork returned next to each listed passage.
+LISTED_WORK_SUMMARY_PROPS = ("caption", "corpusPath", "ctsUrn", "corpusLocator")
 
 
 def _locate_verse(g: GraphTraversalSource, caption: str) -> dict[str, Any]:
@@ -689,15 +692,106 @@ def _locate_verse(g: GraphTraversalSource, caption: str) -> dict[str, Any]:
     return row
 
 
-def find_reception_passages_by_verse_range(
+def _range_verse_ids(
+    g: GraphTraversalSource, start: dict[str, Any], end: dict[str, Any]
+) -> list[Any]:
+    """Internal ids of the verses of a range, found by walking `next` from its start.
+
+    The walk costs one adjacency read per verse (~0.3 s for 900 verses). It trusts
+    the `next` chain only as far as it yields exactly the `importIndex` values of
+    the range: a broken or forked chain would otherwise lose verses silently, so
+    anything else falls back to the scan.
+
+    The scan uses `between` deliberately: a composite index cannot answer a range,
+    so it reads all the vertices the `byType` index yields — a flat 2-3 s whatever
+    the range's width. A `within(...)` list of indexes the composite
+    `verseByImportIndex` index *can* serve costs ~0.4 s per value instead.
+    """
+    expected = list(range(start["importIndex"], end["importIndex"] + 1))
+
+    t = g.V(start["internal_id"])
+    if len(expected) > 1:
+        # the inner dedup keeps parallel `next` edges from multiplying traversers
+        t = t.emit().repeat(__.out("next").dedup()).times(len(expected) - 1)
+    rows = (
+        t.project("id", "importIndex")
+        .by(T.id)
+        .by(__.coalesce(__.values("importIndex"), __.constant(-1)))
+        .toList()
+    )
+    if sorted(int(row["importIndex"]) for row in rows) == expected:
+        return [row["id"] for row in rows]
+
+    logger.warning(
+        "`next` chain does not match importIndex between %s and %s, scanning instead",
+        start["caption"], end["caption"],
+    )
+    return (
+        g.V().has("type", "verse")
+        .has("importIndex", P.between(start["importIndex"], end["importIndex"] + 1))
+        .id_()
+        .toList()
+    )
+
+
+def _verse_range_targets(
     g: GraphTraversalSource,
-    start_verse_caption: str,
+    start: dict[str, Any],
+    end: dict[str, Any],
+    include_verse_groups: bool,
+) -> Any:
+    """The vertices a passage may point at to count for the range: its verses and,
+    unless switched off, the verse groups containing one of them.
+    """
+    t = g.V(_range_verse_ids(g, start, end))
+    if include_verse_groups:
+        t = t.union(__.identity(), __.in_("contains").has("type", "verseGroup"))
+    return t.dedup()
+
+
+def _project_listed_passages(t: Any) -> Any:
+    """Passage traversers -> `{properties, receptionWork, refersTo}` rows."""
+    work_summary = __.in_("contains").has("type", "receptionWork").project(
+        "internal_id", *LISTED_WORK_SUMMARY_PROPS
+    ).by(T.id)
+    for prop in LISTED_WORK_SUMMARY_PROPS:
+        work_summary = work_summary.by(__.coalesce(__.values(prop), __.constant("")))
+
+    return (
+        t.project("properties", "receptionWork", "refersTo")
+        .by(__.valueMap(True))
+        .by(__.coalesce(work_summary, __.constant(None)))
+        .by(
+            __.out("refersTo")
+            .project("type", "caption")
+            .by(__.coalesce(__.values("type"), __.constant("")))
+            .by(__.coalesce(__.values("caption"), __.constant("")))
+            .fold()
+        )
+    )
+
+
+def _shape_listed_passage(item: dict[str, Any]) -> dict[str, Any]:
+    passage = flatten_value_map(item["properties"])
+    work = item["receptionWork"]
+    if isinstance(work, dict):
+        work = {**work, "internal_id": int(work["internal_id"])}
+    passage["receptionWork"] = work
+    passage["refersTo"] = item["refersTo"]
+    return passage
+
+
+def list_reception_passages(
+    g: GraphTraversalSource,
+    start_verse_caption: str | None = None,
     end_verse_caption: str | None = None,
+    reception_work_caption: str | None = None,
     include_verse_groups: bool = True,
     offset: int = 0,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """ReceptionPassages referring to any verse of a range, paged by `offset`/`limit`.
+    """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
+    referring to a verse of a range and/or contained in one receptionWork.
 
     A passage reaches a verse in two ways — `receptionPassage -refersTo-> verse`
     and `receptionPassage -refersTo-> verseGroup -contains-> verse` — and both are
@@ -706,55 +800,82 @@ def find_reception_passages_by_verse_range(
     every verse of the range, and expanding it once per verse would re-read the
     same thousands of passages.
 
-    `total` counts the distinct passages of the whole range, not of the page, so a
-    caller knows how far to page. Ordering is by caption, then internal id, so
-    paging is stable across calls.
+    With a criterion, `total` counts all the matches, not just the page, and the
+    order is by caption, then internal id, so paging is stable across calls.
+
+    Without any, the page is cut straight from the `type` index: `total` is None
+    and the order is the storage's own. Sorting or counting every passage of the
+    graph is heavy enough to hit the server's evaluation timeout, which takes the
+    whole backend down — do not add either.
     """
     if offset < 0:
         raise ValueError(f"offset must be >= 0, got {offset}")
     if limit <= 0:
         raise ValueError(f"limit must be > 0, got {limit}")
+    if end_verse_caption and not start_verse_caption:
+        raise ValueError("endVerseCaption needs startVerseCaption")
 
-    start = _locate_verse(g, start_verse_caption)
-    end = (
-        start
-        if not end_verse_caption or end_verse_caption == start_verse_caption
-        else _locate_verse(g, end_verse_caption)
+    work_id = (
+        get_unique_vertex_id_by_caption(g, reception_work_caption, "receptionWork")
+        if reception_work_caption else None
     )
-    if end["importIndex"] < start["importIndex"]:
-        raise ValueError(
-            f"Empty verse range: {end['caption']} precedes {start['caption']} "
-            "in canonical order"
-        )
-    verse_count = end["importIndex"] - start["importIndex"] + 1
-    if verse_count > MAX_VERSE_RANGE:
-        raise ValueError(
-            f"Verse range too wide: {verse_count} verses from {start['caption']} to "
-            f"{end['caption']}, at most {MAX_VERSE_RANGE} are allowed. Query it in parts."
-        )
 
-    # The verses of the range -> the targets a passage may point at.
-    # `between` is deliberate: a composite index cannot answer a range, so this
-    # scans the vertices the `byType` index yields — a flat ~3 s whatever the
-    # range's width. The `within(...)` list of indexes the composite
-    # `verseByImportIndex` index *can* serve costs ~0.4 s per value instead, which
-    # overtakes the scan at some eight verses and is hopeless for a chapter.
-    t = g.V().has("type", "verse").has(
-        "importIndex", P.between(start["importIndex"], end["importIndex"] + 1)
-    )
-    if include_verse_groups:
-        t = t.union(__.identity(), __.in_("contains").has("type", "verseGroup"))
-    t = t.dedup()
+    verse_range: dict[str, Any] | None = None
+    if start_verse_caption:
+        start = _locate_verse(g, start_verse_caption)
+        end = (
+            start
+            if not end_verse_caption or end_verse_caption == start_verse_caption
+            else _locate_verse(g, end_verse_caption)
+        )
+        if end["importIndex"] < start["importIndex"]:
+            raise ValueError(
+                f"Empty verse range: {end['caption']} precedes {start['caption']} "
+                "in canonical order"
+            )
+        verse_count = end["importIndex"] - start["importIndex"] + 1
+        if verse_count > MAX_VERSE_RANGE:
+            raise ValueError(
+                f"Verse range too wide: {verse_count} verses from {start['caption']} to "
+                f"{end['caption']}, at most {MAX_VERSE_RANGE} are allowed. Query it in parts."
+            )
+        verse_range = {
+            "startCaption": start["caption"],
+            "endCaption": end["caption"],
+            "startImportIndex": start["importIndex"],
+            "endImportIndex": end["importIndex"],
+            "verseCount": verse_count,
+        }
 
-    work_summary = __.in_("contains").has("type", "receptionWork").project(
-        "internal_id", *RANGE_WORK_SUMMARY_PROPS
-    ).by(T.id)
-    for prop in RANGE_WORK_SUMMARY_PROPS:
-        work_summary = work_summary.by(__.coalesce(__.values(prop), __.constant("")))
+    result: dict[str, Any] = {
+        "range": verse_range,
+        "receptionWorkCaption": reception_work_caption or None,
+        "includeVerseGroups": include_verse_groups,
+        "total": None,
+        "offset": offset,
+        "limit": limit,
+    }
+
+    if work_id is None and verse_range is None:
+        page = g.V().has("type", "receptionPassage").range_(offset, offset + limit)
+        rows = _project_listed_passages(page).toList()
+        result["passages"] = [_shape_listed_passage(row) for row in rows]
+        return result
+
+    if work_id is None:
+        t = (
+            _verse_range_targets(g, start, end, include_verse_groups)
+            .in_("refersTo").has("type", "receptionPassage")
+        )
+    else:
+        # One work holds far fewer passages than a range collects, so start there.
+        t = g.V(work_id).out("contains").has("type", "receptionPassage")
+        if verse_range is not None:
+            targets = _verse_range_targets(g, start, end, include_verse_groups).id_().toList()
+            t = t.where(__.out("refersTo").hasId(P.within(targets)))
 
     rows = (
-        t.in_("refersTo").has("type", "receptionPassage")
-        .dedup()
+        t.dedup()
         .order()
         .by(__.coalesce(__.values("caption"), __.constant("")), Order.asc)
         .by(T.id, Order.asc)
@@ -765,48 +886,16 @@ def find_reception_passages_by_verse_range(
             # `fold()` at the end is what keeps this row alive: a page past the
             # last passage yields no traverser, and an empty `by()` would drop
             # the whole projection silently.
-            __.range_(Scope.local, offset, offset + limit)
-            .unfold()
-            .project("properties", "receptionWork", "refersTo")
-            .by(__.valueMap(True))
-            .by(__.coalesce(work_summary, __.constant(None)))
-            .by(
-                __.out("refersTo")
-                .project("type", "caption")
-                .by(__.coalesce(__.values("type"), __.constant("")))
-                .by(__.coalesce(__.values("caption"), __.constant("")))
-                .fold()
-            )
+            _project_listed_passages(__.range_(Scope.local, offset, offset + limit).unfold())
             .fold()
         )
         .toList()
     )
 
     row = rows[0] if rows else {"total": 0, "passages": []}
-    passages: list[dict[str, Any]] = []
-    for item in row["passages"]:
-        passage = flatten_value_map(item["properties"])
-        work = item["receptionWork"]
-        if isinstance(work, dict):
-            work = {**work, "internal_id": int(work["internal_id"])}
-        passage["receptionWork"] = work
-        passage["refersTo"] = item["refersTo"]
-        passages.append(passage)
-
-    return {
-        "range": {
-            "startCaption": start["caption"],
-            "endCaption": end["caption"],
-            "startImportIndex": start["importIndex"],
-            "endImportIndex": end["importIndex"],
-            "verseCount": verse_count,
-        },
-        "includeVerseGroups": include_verse_groups,
-        "total": int(row["total"]),
-        "offset": offset,
-        "limit": limit,
-        "passages": passages,
-    }
+    result["total"] = int(row["total"])
+    result["passages"] = [_shape_listed_passage(item) for item in row["passages"]]
+    return result
 
 
 # --- reception passage analyses ----------------------------------------------

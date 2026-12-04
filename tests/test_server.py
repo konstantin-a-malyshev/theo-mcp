@@ -769,14 +769,14 @@ async def test_list_reception_works_by_corpus_path(mcp_session):
 
 
 async def _range_captions(mcp_session, args):
-    """`(total, captions)` of one `list_reception_passages_by_verse_range` call."""
-    result = await mcp_session.call_tool("list_reception_passages_by_verse_range", args)
+    """`(total, captions)` of one `list_reception_passages` call."""
+    result = await mcp_session.call_tool("list_reception_passages", args)
     payload = result.structuredContent
     return payload["total"], [p["caption"] for p in payload["passages"]]
 
 
 @pytest.mark.anyio
-async def test_list_reception_passages_by_verse_range(mcp_session):
+async def test_list_reception_passages(mcp_session):
     prefix = "test_passages_by_range"
     timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
 
@@ -831,7 +831,7 @@ async def test_list_reception_passages_by_verse_range(mcp_session):
         assert {direct_caption, via_group_caption} <= set(captions)
         # the containing work travels with each passage
         page = await mcp_session.call_tool(
-            "list_reception_passages_by_verse_range",
+            "list_reception_passages",
             {"startVerseCaption": start_verse, "endVerseCaption": end_verse, "limit": 1000},
         )
         mine = next(p for p in page.structuredContent["passages"] if p["caption"] == direct_caption)
@@ -885,7 +885,37 @@ async def test_list_reception_passages_by_verse_range(mcp_session):
         assert past_total == total
         assert past_captions == []
 
+        # by work: exactly its two passages, in caption order
+        work_total, work_captions = await _range_captions(
+            mcp_session, {"receptionWorkCaption": work_caption}
+        )
+        assert work_total == 2
+        assert work_captions == [direct_caption, via_group_caption]
+
+        # work and range combine with AND
+        assert await _range_captions(
+            mcp_session,
+            {"receptionWorkCaption": work_caption, "startVerseCaption": start_verse},
+        ) == (1, [direct_caption])
+        assert await _range_captions(
+            mcp_session,
+            {
+                "receptionWorkCaption": work_caption,
+                "startVerseCaption": end_verse,
+                "includeVerseGroups": False,
+            },
+        ) == (0, [])
+
+        # no criteria: a page of all passages, neither counted nor sorted
+        unfiltered_total, unfiltered = await _range_captions(mcp_session, {"limit": 3})
+        assert unfiltered_total is None
+        assert len(unfiltered) == 3
+        _, shifted = await _range_captions(mcp_session, {"offset": 1, "limit": 2})
+        assert shifted == unfiltered[1:]
+
         bad_args = (
+            {"endVerseCaption": end_verse},  # no start
+            {"receptionWorkCaption": "No Such Work"},
             {"startVerseCaption": start_verse, "offset": -1},
             {"startVerseCaption": start_verse, "limit": 0},
             {"startVerseCaption": end_verse, "endVerseCaption": start_verse},  # reversed
@@ -893,7 +923,7 @@ async def test_list_reception_passages_by_verse_range(mcp_session):
             {"startVerseCaption": "No Such 1:1"},
         )
         for args in bad_args:
-            bad_result = await mcp_session.call_tool("list_reception_passages_by_verse_range", args)
+            bad_result = await mcp_session.call_tool("list_reception_passages", args)
             assert bad_result.isError, args
     finally:
         for tool, caption in (

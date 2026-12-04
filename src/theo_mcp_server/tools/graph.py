@@ -25,7 +25,6 @@ from ..gremlin_helpers import (
     get_unique_vertex_id_by_caption,
     create_edge,
     search_vertices,
-    find_reception_passages_by_verse_range,
     flatten_value_map,
     update_vertex_properties_by_caption,
     validate_quotation_status,
@@ -1052,23 +1051,32 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def list_reception_passages_by_verse_range(
+    def list_reception_passages(
         ctx: Context[ServerSession, AppContext],
-        startVerseCaption: str,
+        startVerseCaption: str | None = None,
         endVerseCaption: str | None = None,
+        receptionWorkCaption: str | None = None,
         includeVerseGroups: bool = True,
         offset: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
         """
-            Reception passages that refer to any verse of a range of Scripture.
+            List reception passages: `offset` items skipped, at most `limit` returned.
 
-            The range is given by two verse captions, in the `{book} {chapter}:{verse}`
+            All criteria are optional and combine with AND; with none, you get a page
+            of all the passages of the graph.
+
+            `receptionWorkCaption` keeps the passages of that reception work (the exact
+            caption; `list_reception_works_and_passages` finds it by substring).
+
+            `startVerseCaption` / `endVerseCaption` keep the passages that refer to any
+            verse of a range of Scripture. The captions are in the `{book} {chapter}:{verse}`
             form used everywhere else (see `get_verses_by_captions` for the list of book
             abbreviations), e. g. `startVerseCaption="Jn 1:1"`, `endVerseCaption="Jn 1:18"`.
-            It may cross chapters and books — the bounds are read as positions in the
-            canonical order of the Bible. `endVerseCaption` omitted means the single
-            verse `startVerseCaption`.
+            The range may cross chapters and books — the bounds are read as positions in
+            the canonical order of the Bible — but covers at most 1000 verses.
+            `endVerseCaption` omitted means the single verse `startVerseCaption`; it
+            cannot be given without `startVerseCaption`.
 
             A passage is counted when it refers to a verse of the range directly
             (`receptionPassage -refersTo-> verse`) or through a verse group that
@@ -1077,17 +1085,21 @@ def register_graph_tools(mcp: FastMCP) -> None:
             references are recorded. Pass `includeVerseGroups=false` to keep only the
             passages that name a verse of the range itself.
 
-            There can be thousands of passages for a single verse, so the result is
-            paged: `offset` items skipped, at most `limit` returned, ordered by caption.
-            `total` is the number of distinct passages of the whole range, which tells
-            you how far to page. Each passage carries its own properties, a
-            `receptionWork` summary (caption, corpusPath, ctsUrn, corpusLocator) of the
-            work it belongs to, and `refersTo` — the verses and verse groups it actually points at.
+            With a criterion, the passages are ordered by caption and `total` is the
+            number of all matches, which tells you how far to page. Without any,
+            `total` is null and the order is the database's own, not alphabetical (the
+            graph holds too many passages to sort or count them); a page shorter than
+            `limit` is the last one.
+
+            Each passage carries its own properties, a `receptionWork` summary (caption,
+            corpusPath, ctsUrn, corpusLocator) of the work it belongs to, and `refersTo`
+            — the verses and verse groups it actually points at.
         """
         try:
             g = get_g(ctx)
-            return find_reception_passages_by_verse_range(
-                g, startVerseCaption, endVerseCaption, includeVerseGroups, offset, limit
+            return gremlin_helpers.list_reception_passages(
+                g, startVerseCaption, endVerseCaption, receptionWorkCaption,
+                includeVerseGroups, offset, limit,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
