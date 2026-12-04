@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 import time
 
-import traceback 
+import traceback
 
 from gremlin_python.process.graph_traversal import __
 from gremlin_python.process.traversal import T, Order
@@ -44,7 +44,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
     def create_notion(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
         """
             Create a notion vertex.
-            
+
             The following relationships can be specified in the `relationships` parameter:
             - isSupportedBy
             - supports
@@ -55,7 +55,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - contains
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.       
+            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -70,7 +70,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
     def create_notion_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
         """
             Create a notion group vertex.
-            
+
             The following relationships can be specified in the `relationships` parameter:
             - isSupportedBy
             - supports
@@ -81,7 +81,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - contains
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.       
+            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -114,8 +114,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     def get_verses_by_captions(ctx: Context[ServerSession, AppContext], captions: list[str]) -> list[dict[str, Any]]:
         """
-        Get verses by exact caption matches. 
-        
+        Get verses by exact caption matches.
+
         The verse caption has the format `{book} {chapter}:{verse number}`, e. g. Jn 1:11 or 2Pet 2:13.
 
         The book is a short abbreviation of a bible book. Here is a complete list of possible book abbreviations:
@@ -209,8 +209,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     def get_verse_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
         """
-        Get verse by exact caption match. 
-        
+        Get verse by exact caption match.
+
         The verse caption has the format `{book} {chapter}:{verse number}`, e. g. Jn 1:11 or 2Pet 2:13.
 
         The book is a short abbreviation of a bible book. Here is a complete list of possible book abbreviations:
@@ -300,36 +300,36 @@ def register_graph_tools(mcp: FastMCP) -> None:
             ids = g.V().has("caption", caption).hasLabel("verse").id_().toList()
             if not ids:
                 raise ValueError(f"Verse not found: caption={caption}")
-            
+
             return read_vertex_with_edges(g, ids[0])
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def get_verse_group_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
         """
-        Get verse group existing in the database by exact caption match. The rules for verse caption are the same as for `get_verse_by_caption`, 
+        Get verse group existing in the database by exact caption match. The rules for verse caption are the same as for `get_verse_by_caption`,
         plus the following additional rules:
 
-        If the verse group contains only one verse, its caption should be the same as the verse caption. 
-        
-        If the verse group contains multiple successive verses from one chapter, its caption should be 
-        in the format `{book} {chapter}:{verse number}-{verse number}`, 
+        If the verse group contains only one verse, its caption should be the same as the verse caption.
+
+        If the verse group contains multiple successive verses from one chapter, its caption should be
+        in the format `{book} {chapter}:{verse number}-{verse number}`,
         e. g. Jn 1:11-13 or 2Pet 2:13-15.
 
-        If the verse group contains multiple successive verses from multiple chapters, its caption 
-        should be in the format `{book} {chapter}:{verse number}-{chapter}:{verse number}`, 
+        If the verse group contains multiple successive verses from multiple chapters, its caption
+        should be in the format `{book} {chapter}:{verse number}-{chapter}:{verse number}`,
         e. g. Jn 1:11-3:13 or 2Pet 1:1-2:15.
 
         If the verse group contains multiple verses, that are not successive, but are from the same chapter,
-        its caption should be in the format `{book} {chapter}:{verse number},{verse number},{verse number}`, 
+        its caption should be in the format `{book} {chapter}:{verse number},{verse number},{verse number}`,
         e. g. Jn 1:11,13,15 or 2Pet 2:13,15,18.
 
         If the verse group contains multiple verses, that are not successive, and are from different chapters,
         its caption should be in the format `{book} {chapter}:{verse number},{chapter}:{verse number},{chapter}:{verse number}`,
         e. g. Jn 1:11,2:13,3:15 or 2Pet 1:1,2:15,3:18.
 
-        The group of unsuccessive verses can also contain subgroups of successive verses, in which case the caption should combine the rules described above, 
+        The group of unsuccessive verses can also contain subgroups of successive verses, in which case the caption should combine the rules described above,
         e. g. Jn 1:11-13,2:15,3:15-18 or 2Pet 1:1-2:15,3:18.
 
         If the verse group contains all verses from a chapter, its caption should be in the format `{book} {chapter}`, e. g. Jn 1 or 2Pet 2.^
@@ -341,16 +341,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
             ids = g.V().has("caption", caption).hasLabel("verseGroup").id_().toList()
             if not ids:
                 raise ValueError(f"Verse group not found: caption={caption}")
-            
+
             return read_vertex_with_edges(g, ids[0])
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def create_verse_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
         """
             Create a verse group vertex.
-            
+
             The following relationships can be specified in the `relationships` parameter:
             - isSupportedBy
             - supports
@@ -361,7 +361,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - contains
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.       
+            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -371,7 +371,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return create_vertex_and_connect_by_captions(g, "verseGroup", {"caption": caption}, edges_out, edges_in)
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def delete_verse_group_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
         """
@@ -396,7 +396,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return read_vertex_with_edges(g, id)
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def get_notion_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
         """
@@ -470,7 +470,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return results
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def create_relationship(
         ctx: Context[ServerSession, AppContext],
@@ -533,7 +533,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             }
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def list_notion_groups_and_notions(
         ctx: Context[ServerSession, AppContext],
@@ -546,7 +546,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return search_vertices(g, ["notion", "notionGroup"], searchText, limit)
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def get_quotation_by_caption(
         ctx: Context[ServerSession, AppContext],
@@ -561,7 +561,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return read_vertex_with_edges(g, ids[0])
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def create_quotation(
         ctx: Context[ServerSession, AppContext],
@@ -573,11 +573,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """
             Create a quotation.
-            
+
             The following relationships can be specified in the `relationships` parameter:
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing scholarlyWorks or persons.       
+            Each relationship should map to a list of captions of existing scholarlyWorks or persons.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -595,24 +595,24 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return create_vertex_and_connect_by_captions(g, "quotation", props, edges_out, edges_in)
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def list_quotations_by_status(
-        ctx: Context[ServerSession, AppContext], 
-        status: str, 
+        ctx: Context[ServerSession, AppContext],
+        status: str,
         limit: int
     ) -> list[dict[str, Any]]:
         """Get quotations by status (new, suspended, processed)."""
         try:
             validate_quotation_status(status)
-            
+
             g = get_g(ctx)
             t = g.V().has('type', "quotation").has('status', status).order().by("importIndex", Order.desc)
             raw_list = t.limit(limit).valueMap(True).toList()
             return [flatten_value_map(r) for r in raw_list]
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def set_quotation_status(
         ctx: Context[ServerSession, AppContext],
@@ -624,16 +624,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
         """
         try:
             validate_quotation_status(status)
-            
+
             g = get_g(ctx)
             ids = g.V().has("caption", caption).hasLabel("quotation").id_().toList()
             if not ids:
                 raise ValueError(f"Quotation not found: caption={caption}")
-            
+
             g.V(ids[0]).property("status", status).iterate()
             return read_vertex_with_edges(g, ids[0])
         except Exception:
-            raise ToolError(traceback.format_exc()) 
+            raise ToolError(traceback.format_exc())
 
     @mcp.tool()
     def update_quotation(
@@ -685,7 +685,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return delete_vertex_by_id(g, ids[0])
         except Exception:
             raise ToolError(traceback.format_exc())
-        
+
     @mcp.tool()
     def get_scholarly_work_by_caption(
         ctx: Context[ServerSession, AppContext],
@@ -1053,10 +1053,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     def list_reception_passages(
         ctx: Context[ServerSession, AppContext],
+        receptionWorkCaption: str | None = None,
         startVerseCaption: str | None = None,
         endVerseCaption: str | None = None,
-        receptionWorkCaption: str | None = None,
         includeVerseGroups: bool = True,
+        excludeVerseCaptions: list[str] | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
@@ -1085,6 +1086,17 @@ def register_graph_tools(mcp: FastMCP) -> None:
             references are recorded. Pass `includeVerseGroups=false` to keep only the
             passages that name a verse of the range itself.
 
+            `excludeVerseCaptions` leaves out every passage that refers to one of these
+            verses or verse groups, even if it also matches the criteria above. Typical
+            use is to drop too broad references: `["Jn", "Jn 2"]` removes the passages
+            referring to the Gospel of John as a whole or to its chapter 2 as a whole.
+            The match is exact, on what the passage refers to (see `refersTo` in the
+            result): excluding "Jn 2" keeps the passages that refer to "Jn 2:1" or
+            "Jn 2:1-11", and excluding "Jn" does not remove the rest of John. A caption
+            that no verse or verse group bears is an error. `total` and paging count
+            the passages left after the exclusion. This is not a criterion: alone, it
+            leaves `total` null and the order unsorted.
+
             With a criterion, the passages are ordered by caption and `total` is the
             number of all matches, which tells you how far to page. Without any,
             `total` is null and the order is the database's own, not alphabetical (the
@@ -1099,7 +1111,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             g = get_g(ctx)
             return gremlin_helpers.list_reception_passages(
                 g, startVerseCaption, endVerseCaption, receptionWorkCaption,
-                includeVerseGroups, offset, limit,
+                includeVerseGroups, offset, limit, excludeVerseCaptions,
             )
         except Exception:
             raise ToolError(traceback.format_exc())

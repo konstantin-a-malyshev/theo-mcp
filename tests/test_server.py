@@ -906,6 +906,34 @@ async def test_list_reception_passages(mcp_session):
             },
         ) == (0, [])
 
+        # excluding a target drops the passages referring to it, and only those
+        for excluded, left in ((group_caption, direct_caption), (start_verse, via_group_caption)):
+            assert await _range_captions(
+                mcp_session,
+                {"receptionWorkCaption": work_caption, "excludeVerseCaptions": [excluded]},
+            ) == (1, [left])
+        excluded_total, excluded_captions = await _range_captions(
+            mcp_session,
+            {
+                "startVerseCaption": start_verse,
+                "endVerseCaption": end_verse,
+                "excludeVerseCaptions": [group_caption],
+                "limit": 1000,
+            },
+        )
+        assert direct_caption in excluded_captions
+        assert via_group_caption not in excluded_captions
+        assert excluded_total < total
+        # the match is on the target itself: the group's member verse is another one
+        assert await _range_captions(
+            mcp_session,
+            {"receptionWorkCaption": work_caption, "excludeVerseCaptions": [end_verse]},
+        ) == (2, [direct_caption, via_group_caption])
+        _, unfiltered_excluding = await _range_captions(
+            mcp_session, {"excludeVerseCaptions": [group_caption], "limit": 3}
+        )
+        assert len(unfiltered_excluding) == 3
+
         # no criteria: a page of all passages, neither counted nor sorted
         unfiltered_total, unfiltered = await _range_captions(mcp_session, {"limit": 3})
         assert unfiltered_total is None
@@ -921,6 +949,7 @@ async def test_list_reception_passages(mcp_session):
             {"startVerseCaption": end_verse, "endVerseCaption": start_verse},  # reversed
             {"startVerseCaption": "Ps 1:1", "endVerseCaption": "Ps 150:6"},  # too wide
             {"startVerseCaption": "No Such 1:1"},
+            {"excludeVerseCaptions": ["No Such 1"]},
         )
         for args in bad_args:
             bad_result = await mcp_session.call_tool("list_reception_passages", args)

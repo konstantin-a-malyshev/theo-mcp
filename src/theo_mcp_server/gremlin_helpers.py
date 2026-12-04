@@ -749,6 +749,33 @@ def _verse_range_targets(
     return t.dedup()
 
 
+def _excluded_target_ids(g: GraphTraversalSource, captions: list[str]) -> list[Any]:
+    """Internal ids of the verses / verse groups bearing exactly these captions.
+
+    An unknown caption is an error: ignored, a typo would silently exclude nothing.
+    """
+    ids: list[Any] = []
+    for caption in captions:
+        # one indexed lookup per caption, `type` rather than the unindexed label
+        found = (
+            g.V().has("caption", caption)
+            .has("type", P.within(["verse", "verseGroup"]))
+            .id_()
+            .toList()
+        )
+        if not found:
+            raise ValueError(f"No verse or verseGroup to exclude: caption={caption}")
+        ids.extend(found)
+    return ids
+
+
+def _drop_referring_to(t: Any, target_ids: list[Any]) -> Any:
+    """Passage traversers minus those with a `refersTo` edge to one of the targets."""
+    if not target_ids:
+        return t
+    return t.not_(__.out("refersTo").hasId(P.within(target_ids)))
+
+
 def _project_listed_passages(t: Any) -> Any:
     """Passage traversers -> `{properties, receptionWork, refersTo}` rows."""
     work_summary = __.in_("contains").has("type", "receptionWork").project(
@@ -789,9 +816,14 @@ def list_reception_passages(
     include_verse_groups: bool = True,
     offset: int = 0,
     limit: int = 50,
+    exclude_verse_captions: list[str] | None = None,
 ) -> dict[str, Any]:
     """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
     referring to a verse of a range and/or contained in one receptionWork.
+
+    `exclude_verse_captions` drops the passages that point (`refersTo`) at a verse
+    or verse group with one of these captions. The match is on the target itself:
+    excluding the group "Jn 2" keeps the passages naming "Jn 2:1".
 
     A passage reaches a verse in two ways — `receptionPassage -refersTo-> verse`
     and `receptionPassage -refersTo-> verseGroup -contains-> verse` — and both are
@@ -847,8 +879,11 @@ def list_reception_passages(
             "verseCount": verse_count,
         }
 
+    excluded_ids = _excluded_target_ids(g, exclude_verse_captions or [])
+
     result: dict[str, Any] = {
         "range": verse_range,
+        "excludeVerseCaptions": exclude_verse_captions or [],
         "receptionWorkCaption": reception_work_caption or None,
         "includeVerseGroups": include_verse_groups,
         "total": None,
@@ -857,16 +892,19 @@ def list_reception_passages(
     }
 
     if work_id is None and verse_range is None:
-        page = g.V().has("type", "receptionPassage").range_(offset, offset + limit)
+        page = _drop_referring_to(
+            g.V().has("type", "receptionPassage"), excluded_ids
+        ).range_(offset, offset + limit)
         rows = _project_listed_passages(page).toList()
         result["passages"] = [_shape_listed_passage(row) for row in rows]
         return result
 
     if work_id is None:
-        t = (
-            _verse_range_targets(g, start, end, include_verse_groups)
-            .in_("refersTo").has("type", "receptionPassage")
-        )
+        t = _verse_range_targets(g, start, end, include_verse_groups)
+        if excluded_ids:
+            # not worth expanding: a whole-book group alone holds thousands of passages
+            t = t.hasId(P.without(excluded_ids))
+        t = t.in_("refersTo").has("type", "receptionPassage")
     else:
         # One work holds far fewer passages than a range collects, so start there.
         t = g.V(work_id).out("contains").has("type", "receptionPassage")
@@ -875,7 +913,7 @@ def list_reception_passages(
             t = t.where(__.out("refersTo").hasId(P.within(targets)))
 
     rows = (
-        t.dedup()
+        _drop_referring_to(t.dedup(), excluded_ids)
         .order()
         .by(__.coalesce(__.values("caption"), __.constant("")), Order.asc)
         .by(T.id, Order.asc)
