@@ -975,6 +975,7 @@ ANALYSIS_EXTRA_PROPS = (
     "textPassage",
     "textAfter",
     "translationEn",
+    "translationRu",
     *rc.TOKEN_FIELDS,
     "durationSeconds",
     "costUsd",
@@ -1024,8 +1025,9 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
             out[key] = rc.VALUE_SEPARATOR.join(str(v).strip() for v in raw if str(v).strip()) or None
         else:
             out[key] = str(raw).strip() or None
-    if out.get("translationEn") is not None:
-        rc.check_passage_markup(out["translationEn"], "translationEn")
+    for key in ("translationEn", "translationRu"):
+        if out.get(key) is not None:
+            rc.check_passage_markup(out[key], key)
     return out
 
 

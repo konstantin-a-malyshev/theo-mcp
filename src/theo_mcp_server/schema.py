@@ -136,12 +136,13 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "analyst",
     "classificationVersion",
     # the text the analysis was made on: the passage with its Scripture reference,
-    # what surrounds it, and one English translation of all three in which
-    # ▶ … ◀ marks off the passage itself
+    # what surrounds it, and a translation of all three into English and, optionally,
+    # Russian, in each of which ▶ … ◀ marks off the passage itself
     "textBefore",
     "textPassage",
     "textAfter",
     "translationEn",
+    "translationRu",
     # what the analysis cost: tokens spent, by kind (each kind is priced
     # differently; see TOKEN_FIELDS in reception_classification.py), and seconds taken
     "tokensInput",

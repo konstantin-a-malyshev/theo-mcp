@@ -576,6 +576,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                     "textPassage": "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)",
                     "textAfter": "τὰ μετὰ ταῦτα",
                     "translationEn": "What precedes. ▶ \"Let us eat of his flesh\" (Jn 6:53) ◀ What follows.",
+                    "translationRu": "Что прежде. ▶ «Будем есть плоть Его» (Ин 6:53) ◀ Что после.",
                     "tokensInput": 12,
                     "tokensCacheWrite5m": 0,
                     "tokensCacheWrite1h": 3456,
@@ -621,6 +622,7 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert analysis["textPassage"] == "«φάγωμεν αὐτοῦ τῆς σαρκός» (Jn 6:53)"
         assert analysis["textAfter"] == "τὰ μετὰ ταῦτα"
         assert "▶" in analysis["translationEn"]
+        assert "▶" in analysis["translationRu"]
         assert analysis["tokensInput"] == 12
         assert analysis["tokensCacheWrite5m"] == 0
         assert analysis["tokensCacheWrite1h"] == 3456

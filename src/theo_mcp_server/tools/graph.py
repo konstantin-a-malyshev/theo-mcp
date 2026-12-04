@@ -1198,6 +1198,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
               - translationEn — one English translation of textBefore, textPassage and
                 textAfter together, with the passage itself marked off by exactly one
                 pair of signs: "…before ▶ the passage ◀ after…"
+              - translationRu — the same in Russian, with the same single ▶ … ◀ pair
               what the analysis cost (leave out what was not measured, do not estimate):
               - tokens spent on the analysis, by kind, each a whole number, as the
                 `usage` of the Anthropic API reports them (each kind is priced

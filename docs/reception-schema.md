@@ -275,6 +275,7 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `textPassage` | the text of the passage with its reference to Scripture |
 | `textAfter` | the text following the passage, for context |
 | `translationEn` | one English translation of the three texts above, the passage marked off as `▶ … ◀` |
+| `translationRu` | the same translation in Russian, with the same `▶ … ◀` pair |
 | `tokensInput` | optional, integer: input tokens read without the cache (API `input_tokens`) |
 | `tokensCacheWrite5m` | optional, integer: input tokens written to the cache for 5 minutes (API `cache_creation.ephemeral_5m_input_tokens`) |
 | `tokensCacheWrite1h` | optional, integer: input tokens written to the cache for 1 hour (API `cache_creation.ephemeral_1h_input_tokens`) |
@@ -292,11 +293,11 @@ tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 | `evidence` | the lines and words each value rests on, one line per dimension |
 | `analystNotes` | the analyst's own remarks: why a dimension failed, which dimensions or values should be reworked, doubts about the text |
 
-The four text fields record what the analyst actually read: where the passage
+The five text fields record what the analyst actually read: where the passage
 and its context begin and end is the analyst's decision, so they belong to the
 analysis, not to the passage (whose `textOriginal` and `textEn` stay as they
-are). All four are optional. `translationEn` must contain exactly one non-empty
-`▶ … ◀` pair: easy to see in plain text, and unlike brackets not among the
+are). All five are optional. `translationEn` and `translationRu` must each contain
+exactly one non-empty `▶ … ◀` pair: easy to see in plain text, and unlike brackets not among the
 editorial signs of text editions.
 
 The tokens are recorded by kind, not as one total, because each kind is priced
