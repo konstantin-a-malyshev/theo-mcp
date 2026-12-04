@@ -1176,6 +1176,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - classificationVersion — the version the passage was classified under, e.g. "0.4"
 
             Optional:
+            - runCaption — the receptionPassageAnalysisRun this analysis is made in;
+              the run gets a `contains` edge to it
             - analyzedAt — ISO 8601 with a time zone, e.g. "2026-12-03T14:05:00Z" or
               "2026-12-03T17:05:00+03:00"; stored in UTC to the second. Default: now.
             - classification — {{dimension id: value or list of values}}, with the dimension
@@ -1246,12 +1248,13 @@ def register_graph_tools(mcp: FastMCP) -> None:
         classification: dict[str, str | list[str]] | None = None,
         analyzedAt: str | None = None,
         properties: dict[str, Any] | None = None,
+        runCaption: str | None = None,
     ) -> dict[str, Any]:
         try:
             g = get_g(ctx)
             return create_analysis(
                 g, passageCaption, analyst, classificationVersion, analyzedAt,
-                classification, properties,
+                classification, properties, runCaption,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1326,6 +1329,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         withFailures: bool | None = None,
         offset: int = 0,
         limit: int = 50,
+        runCaption: str | None = None,
     ) -> dict[str, Any]:
         """
         List reception passage analyses, newest first: `offset` skipped, at most
@@ -1333,6 +1337,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
         Filters, all optional:
         - passageCaption — only the analyses of that receptionPassage
+        - runCaption — only the analyses of that receptionPassageAnalysisRun
         - analyst — substring of the analyst, e.g. "human:" or "model=claude-opus-5-5"
         - classificationVersion — exact version, e.g. "0.4"
         - withFailures — true: only analyses where some dimension carries a failure
@@ -1343,8 +1348,116 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return gremlin_helpers.list_reception_passage_analyses(
-                g, passageCaption, analyst, classificationVersion, offset, limit, withFailures
+                g, passageCaption, analyst, classificationVersion, offset, limit, withFailures,
+                runCaption,
             )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def create_reception_passage_analysis_run(
+        ctx: Context[ServerSession, AppContext],
+        caption: str | None = None,
+        startedAt: str | None = None,
+        properties: dict[str, Any] | None = None,
+        analysisCaptions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Create a receptionPassageAnalysisRun: one batch run of passage analyses,
+        linked `contains` -> each of its receptionPassageAnalysis vertices.
+
+        - caption — default "Analysis run <startedAt>"
+        - startedAt — ISO 8601 with a time zone; default: now
+        - analysisCaptions — existing analyses to take in; an analysis belongs to
+          one run only. A new analysis can join with `runCaption` of
+          `create_reception_passage_analysis`.
+        - properties, all optional:
+          - runStatus — running, completed or interrupted
+          - finishedAt — ISO 8601 with a time zone
+          - analyst, classificationVersion — as in the analyses
+          - selectionCriteria — how the passages were chosen, free text
+          - passagesSelected, passagesStored, passagesSkipped, passagesFailed
+          - durationSeconds — wall clock of the whole run
+          - costUsd, tokensInput, tokensCacheWrite5m, tokensCacheWrite1h,
+            tokensCacheRead, tokensOutput — of the whole run, failed sessions
+            included
+          - comments — remarks made in the course of the run
+          - problems — what went wrong
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.create_reception_passage_analysis_run(
+                g, caption, startedAt, properties, analysisCaptions
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_reception_passage_analysis_run_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Get an analysis run by caption. `analyses` lists the caption and passage of
+        each of its analyses; their full content is returned by
+        `list_reception_passage_analyses` with `runCaption`.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.RUN_LABEL)
+            return gremlin_helpers.read_reception_passage_analysis_run(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_reception_passage_analysis_run(
+        ctx: Context[ServerSession, AppContext],
+        caption: str,
+        properties: dict[str, Any] | None = None,
+        newCaption: str | None = None,
+        startedAt: str | None = None,
+        addAnalysisCaptions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Change an analysis run, found by caption. Only what is passed changes; a
+        null or empty value in `properties` clears it. The properties are those of
+        `create_reception_passage_analysis_run`; a text such as `comments` is
+        replaced, not appended to. `addAnalysisCaptions` takes more analyses in.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.update_reception_passage_analysis_run(
+                g, caption, properties, newCaption, startedAt, addAnalysisCaptions
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def list_reception_passage_analysis_runs(
+        ctx: Context[ServerSession, AppContext],
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """
+        List analysis runs, newest first, each with `analysisCount`: `offset`
+        skipped, at most `limit` returned; `total` counts all runs.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.list_reception_passage_analysis_runs(g, offset, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_reception_passage_analysis_run_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """Delete an analysis run by caption. Its analyses stay."""
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.RUN_LABEL)
+            return delete_vertex_by_id(g, id)
         except Exception:
             raise ToolError(traceback.format_exc())
 

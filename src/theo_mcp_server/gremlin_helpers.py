@@ -10,7 +10,7 @@ from mcp.server.fastmcp import Context
 from mcp.server.session import ServerSession
 
 from .gremlin_client import AppContext, get_g
-from .schema import LABELS_CANON
+from .schema import ALLOWED_PROPS, LABELS_CANON, RUN_STATUSES
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
 
@@ -1067,13 +1067,16 @@ def create_reception_passage_analysis(
     analyzed_at: str | None = None,
     classification: dict[str, Any] | None = None,
     properties: dict[str, Any] | None = None,
+    run_caption: str | None = None,
 ) -> dict[str, Any]:
-    """Create an analysis and link it to its passage (`analysis -analyzes-> passage`).
+    """Create an analysis and link it to its passage (`analysis -analyzes-> passage`)
+    and, with `run_caption`, to its run (`run -contains-> analysis`).
 
-    Everything is validated, and the passage resolved, before the vertex is
-    written, so a bad call leaves no analysis without a passage behind.
+    Everything is validated, and the passage and run resolved, before the vertex
+    is written, so a bad call leaves no analysis without a passage behind.
     """
     passage_id = get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
+    run_id = get_unique_vertex_id_by_caption(g, run_caption, RUN_LABEL) if run_caption else None
     version = rc.normalize_classification_version(classification_version)
     moment = rc.normalize_analyzed_at(analyzed_at)
 
@@ -1094,6 +1097,8 @@ def create_reception_passage_analysis(
     created = create_vertex(g, ANALYSIS_LABEL, props)["created"]
     new_id = int(created["internal_id"])
     create_edge(g, ANALYSIS_EDGE, new_id, passage_id)
+    if run_id is not None:
+        create_edge(g, RUN_EDGE, run_id, new_id)
     return read_reception_passage_analysis(g, new_id)
 
 
@@ -1172,8 +1177,9 @@ def list_reception_passage_analyses(
     offset: int = 0,
     limit: int = 50,
     with_failures: bool | None = None,
+    run_caption: str | None = None,
 ) -> dict[str, Any]:
-    """Analyses, newest first, optionally of one passage, by analyst or version.
+    """Analyses, newest first, optionally of one passage or run, by analyst or version.
 
     `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
     a family of analysts. `with_failures` keeps only the analyses where some
@@ -1189,9 +1195,14 @@ def list_reception_passage_analyses(
         get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
         if passage_caption else None
     )
+    run_id = get_unique_vertex_id_by_caption(g, run_caption, RUN_LABEL) if run_caption else None
 
     def matches() -> Any:
-        if passage_id is not None:
+        if run_id is not None:
+            t = g.V(run_id).out(RUN_EDGE).has("type", ANALYSIS_LABEL)
+            if passage_id is not None:
+                t = t.where(__.out(ANALYSIS_EDGE).hasId(passage_id))
+        elif passage_id is not None:
             t = g.V(passage_id).in_(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL)
         else:
             t = g.V().has("type", ANALYSIS_LABEL)
@@ -1232,3 +1243,168 @@ def list_reception_passage_analyses(
         analysis["receptionPassage"] = row["receptionPassage"]
         analyses.append(analysis)
     return {"total": total, "offset": offset, "limit": limit, "analyses": analyses}
+
+
+# --- reception passage analysis runs ------------------------------------------
+
+RUN_LABEL = "receptionPassageAnalysisRun"
+RUN_EDGE = "contains"
+
+# Everything of a run besides `caption` and `startedAt`.
+RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[RUN_LABEL] - {"caption", "startedAt"}))
+_RUN_COUNTS = (
+    "passagesSelected", "passagesStored", "passagesSkipped", "passagesFailed", *rc.TOKEN_FIELDS,
+)
+
+
+def _normalize_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
+    """The properties of a run -> stored values; None or "" clears one."""
+    unknown = set(properties) - set(RUN_EXTRA_PROPS)
+    if unknown:
+        raise ValueError(
+            f"Unknown run properties: {sorted(unknown)}. Allowed: {list(RUN_EXTRA_PROPS)}"
+        )
+    out: dict[str, Any] = {}
+    for key, raw in properties.items():
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            out[key] = None
+        elif key in _RUN_COUNTS:
+            out[key] = rc.normalize_token_count(raw, key)
+        elif key == "durationSeconds":
+            out[key] = rc.normalize_duration_seconds(raw)
+        elif key == "costUsd":
+            out[key] = rc.normalize_cost_usd(raw)
+        elif key == "finishedAt":
+            out[key] = rc.normalize_analyzed_at(raw, key)
+        elif key == "analyst":
+            out[key] = rc.normalize_analyst(raw)
+        elif key == "classificationVersion":
+            out[key] = rc.normalize_classification_version(raw)
+        elif key == "runStatus":
+            if raw not in RUN_STATUSES:
+                raise ValueError(f"Invalid runStatus {raw!r}. Must be one of: {list(RUN_STATUSES)}")
+            out[key] = raw
+        else:
+            out[key] = str(raw).strip()
+    return out
+
+
+def _resolve_run_analyses(
+    g: GraphTraversalSource, captions: list[str], run_id: int | None = None
+) -> list[int]:
+    """Ids of analyses to be added to a run, leaving out those it already has.
+
+    An analysis is the product of one run, so one that another run contains is
+    refused.
+    """
+    ids = []
+    for caption in dict.fromkeys(captions):
+        analysis_id = get_unique_vertex_id_by_caption(g, caption, ANALYSIS_LABEL)
+        runs = g.V(analysis_id).in_(RUN_EDGE).has("type", RUN_LABEL).id_().toList()
+        if run_id is not None and run_id in runs:
+            continue
+        if runs:
+            raise ValueError(f"Analysis already belongs to another run: {caption}")
+        ids.append(analysis_id)
+    return ids
+
+
+def read_reception_passage_analysis_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """A run with `analyses`: caption and passage of each, ordered by caption."""
+    run = get_vertex_by_id(g, id)
+    rows = (
+        g.V(id).out(RUN_EDGE).has("type", ANALYSIS_LABEL)
+        .project("caption", "passageCaption")
+        .by(__.coalesce(__.values("caption"), __.constant("")))
+        .by(__.coalesce(__.out(ANALYSIS_EDGE).values("caption"), __.constant("")))
+        .toList()
+    )
+    run["analyses"] = sorted(rows, key=lambda r: r["caption"])
+    run["analysisCount"] = len(rows)
+    return run
+
+
+def create_reception_passage_analysis_run(
+    g: GraphTraversalSource,
+    caption: str | None = None,
+    started_at: str | None = None,
+    properties: dict[str, Any] | None = None,
+    analysis_captions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Create a run, optionally taking in analyses that exist already."""
+    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    extras = _normalize_run_extras(properties or {})
+    analysis_ids = _resolve_run_analyses(g, analysis_captions or [])
+    props = {"caption": (caption or "").strip() or f"Analysis run {moment}", "startedAt": moment}
+    props.update({k: v for k, v in extras.items() if v is not None})
+
+    new_id = int(create_vertex(g, RUN_LABEL, props)["created"]["internal_id"])
+    for analysis_id in analysis_ids:
+        create_edge(g, RUN_EDGE, new_id, analysis_id)
+    return read_reception_passage_analysis_run(g, new_id)
+
+
+def update_reception_passage_analysis_run(
+    g: GraphTraversalSource,
+    caption: str,
+    properties: dict[str, Any] | None = None,
+    new_caption: str | None = None,
+    started_at: str | None = None,
+    add_analysis_captions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Change some properties of a run (None or "" clears one) and add analyses."""
+    id = get_unique_vertex_id_by_caption(g, caption, RUN_LABEL)
+    changes = _normalize_run_extras(properties or {})
+    if started_at:
+        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+    renamed = (new_caption or "").strip()
+    if renamed and renamed != caption:
+        if is_vertex_existing_by_caption(g, renamed, RUN_LABEL):
+            raise ValueError(f"Vertex already exists: label={RUN_LABEL} caption={renamed}")
+        changes["caption"] = renamed
+    analysis_ids = _resolve_run_analyses(g, add_analysis_captions or [], id)
+    if not changes and not add_analysis_captions:
+        raise ValueError("Nothing to update")
+
+    sets = validate_and_fix_properties(
+        RUN_LABEL, {k: v for k, v in changes.items() if v is not None}, require_required=False
+    )
+    if sets:
+        t = g.V(id)
+        for k, v in sets.items():
+            t = t.property(k, v)
+        t.iterate()
+    drops = [k for k, v in changes.items() if v is None]
+    if drops:
+        g.V(id).properties(*drops).drop().iterate()
+    for analysis_id in analysis_ids:
+        create_edge(g, RUN_EDGE, id, analysis_id)
+    return read_reception_passage_analysis_run(g, id)
+
+
+def list_reception_passage_analysis_runs(
+    g: GraphTraversalSource, offset: int = 0, limit: int = 50
+) -> dict[str, Any]:
+    """Runs, newest first, each with `analysisCount`."""
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    total = int(g.V().has("type", RUN_LABEL).count().next())
+    rows = (
+        g.V().has("type", RUN_LABEL)
+        .order()
+        .by(__.coalesce(__.values("startedAt"), __.constant("")), Order.desc)
+        .by(T.id, Order.asc)
+        .range_(offset, offset + limit)
+        .project("properties", "analysisCount")
+        .by(__.valueMap(True))
+        .by(__.out(RUN_EDGE).has("type", ANALYSIS_LABEL).count())
+        .toList()
+    )
+    runs = [
+        {**flatten_value_map(row["properties"]), "analysisCount": int(row["analysisCount"])}
+        for row in rows
+    ]
+    return {"total": total, "offset": offset, "limit": limit, "runs": runs}

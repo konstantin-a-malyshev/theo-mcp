@@ -23,11 +23,17 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
         "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
         "tokensOutput",
     ),
+    "receptionPassageAnalysisRun": (
+        "passagesSelected", "passagesStored", "passagesSkipped", "passagesFailed",
+        "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
+        "tokensOutput",
+    ),
 }
 
 # Properties stored as floating-point numbers, per label.
 FLOAT_PROPS: dict[str, tuple[str, ...]] = {
     "receptionPassageAnalysis": ("durationSeconds", "costUsd"),
+    "receptionPassageAnalysisRun": ("durationSeconds", "costUsd"),
 }
 
 # Properties stored as booleans, per label.

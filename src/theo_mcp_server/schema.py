@@ -18,6 +18,8 @@ LABELS_CANON: dict[str, str] = {
     "receptionPassage": "receptionPassage",
     "receptionpassageanalysis": "receptionPassageAnalysis",
     "receptionPassageAnalysis": "receptionPassageAnalysis",
+    "receptionpassageanalysisrun": "receptionPassageAnalysisRun",
+    "receptionPassageAnalysisRun": "receptionPassageAnalysisRun",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -168,6 +170,36 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "analystNotes",
 }
 
+# One batch run of passage analyses:
+# `receptionPassageAnalysisRun -contains-> receptionPassageAnalysis`. Its cost and
+# tokens are those of the whole run, failed sessions included, so they are not the
+# sums over the contained analyses.
+RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
+    "caption",
+    "startedAt",
+    "finishedAt",
+    "runStatus",               # not `status`: that key belongs to quotations
+    "analyst",
+    "classificationVersion",
+    "selectionCriteria",       # how the passages of the run were chosen, free text
+    "passagesSelected",
+    "passagesStored",
+    "passagesSkipped",
+    "passagesFailed",
+    "durationSeconds",         # wall clock of the whole run
+    "costUsd",
+    "tokensInput",
+    "tokensCacheWrite5m",
+    "tokensCacheWrite1h",
+    "tokensCacheRead",
+    "tokensOutput",
+    "comments",                # remarks made in the course of the run
+    "problems",                # what went wrong
+}
+
+# Values of `runStatus`.
+RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")
+
 ALLOWED_PROPS: dict[str, set[str]] = {
     "notion": {"caption", "description", "quotation"},
     "person": PERSON_PROPS,
@@ -179,6 +211,7 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "receptionWork": RECEPTION_WORK_PROPS,
     "receptionPassage": RECEPTION_PASSAGE_PROPS,
     "receptionPassageAnalysis": RECEPTION_PASSAGE_ANALYSIS_PROPS,
+    "receptionPassageAnalysisRun": RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
@@ -192,6 +225,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionWork": {"caption"},
     "receptionPassage": {"caption"},
     "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
+    "receptionPassageAnalysisRun": {"caption", "startedAt"},
 }
 
 # The logical levels of a biblIndex locus, in the order `locusStart` joins them.

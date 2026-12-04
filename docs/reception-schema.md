@@ -370,6 +370,38 @@ machine-readable schema (YAML) and validate against that.
 Analyses are made by hand or by an agent and no import rebuilds them, so the
 graph backup exports them, `analyzes` edges included.
 
+## `receptionPassageAnalysisRun`
+
+One batch run of analyses, normally made by theo-research's `run_analysis.py`.
+
+```
+receptionPassageAnalysisRun -contains-> receptionPassageAnalysis
+```
+
+An analysis belongs to at most one run, and need not belong to any. Deleting a
+run keeps its analyses. Tools: `create_` / `get_..._by_caption` / `update_` /
+`delete_..._by_caption` `reception_passage_analysis_run` and
+`list_reception_passage_analysis_runs`; the analyses of a run come in full from
+`list_reception_passage_analyses(runCaption=...)`, and
+`create_reception_passage_analysis(runCaption=...)` puts a new one into a run.
+
+| Property | Meaning |
+|---|---|
+| `caption` | given by the caller, else `Analysis run <startedAt>` |
+| `startedAt`, `finishedAt` | ISO 8601, stored in UTC to the second |
+| `runStatus` | `running`, `completed` or `interrupted`. Not `status`, which is the quotations' property |
+| `analyst`, `classificationVersion` | what the run was made with, formats as in the analyses |
+| `selectionCriteria` | free text: how the passages were chosen |
+| `passagesSelected` | how many passages the criteria gave. Those neither stored, skipped nor failed were not run |
+| `passagesStored`, `passagesSkipped`, `passagesFailed` | outcomes |
+| `durationSeconds` | wall clock of the whole run |
+| `costUsd`, `tokens*` | of the whole run, **failed sessions included**, so not the sums over its analyses |
+| `comments` | remarks made in the course of the run |
+| `problems` | what went wrong |
+
+The counts are stored as the runner reports them; `analysisCount` in the tool
+responses is counted from the edges, so it follows later deletions.
+
 ## Before a bulk import
 
 - The export is **John only**: all 72 466 rows have `start_book = Jn`, across 2401

@@ -699,6 +699,91 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         )
 
 
+@pytest.mark.anyio
+async def test_reception_passage_analysis_run_lifecycle(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    passage_caption = f"test_run_PASSAGE_{timestamp}"
+    run_caption = f"test_RUN_{timestamp}"
+    analyst = "ai:claude-code; model=claude-sonnet-5-5; skill=analyze-reception-passage@test"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    await call("create_reception_passage", {"caption": passage_caption})
+    analyses = []
+    try:
+        # one analysis made before the run, one made in it
+        earlier = await call("create_reception_passage_analysis", {
+            "passageCaption": passage_caption, "analyst": analyst,
+            "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
+        })
+        analyses.append(earlier["caption"])
+
+        run = await call("create_reception_passage_analysis_run", {
+            "caption": run_caption,
+            "startedAt": "2026-12-04T15:00:00+03:00",
+            "properties": {
+                "runStatus": "running", "selectionCriteria": "test", "passagesSelected": 2,
+            },
+            "analysisCaptions": [earlier["caption"]],
+        })
+        assert run["label"] == "receptionPassageAnalysisRun"
+        assert run["startedAt"] == "2026-12-04T12:00:00Z"
+        assert run["passagesSelected"] == 2
+        assert run["analysisCount"] == 1
+
+        made_in_run = await call("create_reception_passage_analysis", {
+            "passageCaption": passage_caption, "analyst": analyst,
+            "classificationVersion": "0.4", "analyzedAt": "2026-12-04T12:01:00Z",
+            "runCaption": run_caption,
+        })
+        analyses.append(made_in_run["caption"])
+        assert [e["caption"] for e in made_in_run["relationships"]["isContainedIn"]] == [run_caption]
+
+        updated = await call("update_reception_passage_analysis_run", {
+            "caption": run_caption,
+            "properties": {
+                "runStatus": "completed", "costUsd": 0.5, "durationSeconds": 60,
+                "comments": "ok", "selectionCriteria": None,
+            },
+            "addAnalysisCaptions": [earlier["caption"]],
+        })
+        assert updated["runStatus"] == "completed"
+        assert updated["costUsd"] == 0.5
+        assert "selectionCriteria" not in updated
+        assert updated["analysisCount"] == 2
+        assert {a["passageCaption"] for a in updated["analyses"]} == {passage_caption}
+
+        # an analysis belongs to one run
+        refused = await mcp_session.call_tool(
+            "create_reception_passage_analysis_run",
+            {"caption": run_caption + " other", "analysisCaptions": [earlier["caption"]]},
+        )
+        assert refused.isError
+
+        listed = await call("list_reception_passage_analyses", {"runCaption": run_caption})
+        assert [a["caption"] for a in listed["analyses"]] == analyses[::-1]
+
+        runs = await call("list_reception_passage_analysis_runs", {"limit": 1000})
+        assert {r["caption"]: r["analysisCount"] for r in runs["runs"]}[run_caption] == 2
+
+        await call("delete_reception_passage_analysis_run_by_caption", {"caption": run_caption})
+        await call("get_reception_passage_analysis_by_caption", {"caption": analyses[0]})
+    finally:
+        await mcp_session.call_tool(
+            "delete_reception_passage_analysis_run_by_caption", {"caption": run_caption}
+        )
+        for caption in analyses:
+            await mcp_session.call_tool(
+                "delete_reception_passage_analysis_by_caption", {"caption": caption}
+            )
+        await mcp_session.call_tool(
+            "delete_reception_passage_by_caption", {"caption": passage_caption}
+        )
+
+
 async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
     """Page through list_reception_works and return the captions it yields."""
     captions = []

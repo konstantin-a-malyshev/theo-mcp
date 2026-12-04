@@ -112,7 +112,7 @@ def normalize_classification_version(version: str) -> str:
     return text
 
 
-def normalize_analyzed_at(value: str | None) -> str:
+def normalize_analyzed_at(value: str | None, field: str = "analyzedAt") -> str:
     """ISO 8601 with a time zone -> UTC `YYYY-MM-DDTHH:MM:SSZ`; None -> now.
 
     The stored form sorts lexicographically in time order. A time without a zone
@@ -126,11 +126,11 @@ def normalize_analyzed_at(value: str | None) -> str:
             moment = datetime.fromisoformat(text.replace("Z", "+00:00").replace("z", "+00:00"))
         except ValueError:
             raise ValueError(
-                f"Invalid analyzedAt {value!r}: expected ISO 8601, e.g. '2026-12-03T14:05:00Z'"
+                f"Invalid {field} {value!r}: expected ISO 8601, e.g. '2026-12-03T14:05:00Z'"
             ) from None
         if moment.tzinfo is None:
             raise ValueError(
-                f"analyzedAt {value!r} has no time zone: add 'Z' for UTC or an offset like '+03:00'"
+                f"{field} {value!r} has no time zone: add 'Z' for UTC or an offset like '+03:00'"
             )
     return moment.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
 

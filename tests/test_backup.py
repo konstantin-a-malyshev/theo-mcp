@@ -324,6 +324,7 @@ def test_excluded_vertex_labels_default_to_verse_and_reception_passage(monkeypat
         "scholarlyWork",
         "receptionWork",
         "receptionPassageAnalysis",
+        "receptionPassageAnalysisRun",
         "person",
         "verseGroup",
     } == set(types)
