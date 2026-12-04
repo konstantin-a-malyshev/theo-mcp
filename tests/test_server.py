@@ -934,6 +934,30 @@ async def test_list_reception_passages(mcp_session):
         )
         assert len(unfiltered_excluding) == 3
 
+        # the corpus link is a property of the containing work; this one has none yet
+        by_work = {"receptionWorkCaption": work_caption}
+        both = (2, [direct_caption, via_group_caption])
+        assert await _range_captions(mcp_session, {**by_work, "hasCorpusPath": False}) == both
+        assert await _range_captions(mcp_session, {**by_work, "hasCorpusPath": True}) == (0, [])
+        await mcp_session.call_tool(
+            "update_reception_work",
+            {"caption": work_caption, "properties": {"corpusPath": "test/none.xml"}},
+        )
+        assert await _range_captions(mcp_session, {**by_work, "hasCorpusPath": True}) == both
+        assert await _range_captions(mcp_session, {**by_work, "hasCorpusPath": False}) == (0, [])
+        # alone it filters the page without counting
+        for has_corpus_path in (True, False):
+            result = await mcp_session.call_tool(
+                "list_reception_passages", {"hasCorpusPath": has_corpus_path, "limit": 3}
+            )
+            payload = result.structuredContent
+            assert payload["total"] is None
+            assert payload["passages"]
+            assert all(
+                bool(p["receptionWork"]["corpusPath"]) is has_corpus_path
+                for p in payload["passages"]
+            )
+
         # no criteria: a page of all passages, neither counted nor sorted
         unfiltered_total, unfiltered = await _range_captions(mcp_session, {"limit": 3})
         assert unfiltered_total is None

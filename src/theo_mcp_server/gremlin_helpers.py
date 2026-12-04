@@ -99,6 +99,17 @@ def search_vertices(g: GraphTraversalSource, types: list[str], search_text: str,
     raw_list = t.limit(limit).valueMap(True).toList()
     return [flatten_value_map(r) for r in raw_list]
 
+def _filter_by_corpus_path(t: Any, has_corpus_path: bool | None) -> Any:
+    """receptionWork traversers narrowed by whether `corpusPath` is filled
+    (an empty string is not); `None` keeps all.
+    """
+    if has_corpus_path is True:
+        return t.has("corpusPath").not_(__.has("corpusPath", ""))
+    if has_corpus_path is False:
+        return t.or_(__.hasNot("corpusPath"), __.has("corpusPath", ""))
+    return t
+
+
 def list_reception_works(
     g: GraphTraversalSource,
     has_corpus_path: bool | None = None,
@@ -117,11 +128,7 @@ def list_reception_works(
     if limit <= 0:
         raise ValueError(f"limit must be > 0, got {limit}")
 
-    t = g.V().has("type", "receptionWork")
-    if has_corpus_path is True:
-        t = t.has("corpusPath").not_(__.has("corpusPath", ""))
-    elif has_corpus_path is False:
-        t = t.or_(__.hasNot("corpusPath"), __.has("corpusPath", ""))
+    t = _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path)
 
     raw_list = (
         t.order().by("caption", Order.asc)
@@ -817,6 +824,7 @@ def list_reception_passages(
     offset: int = 0,
     limit: int = 50,
     exclude_verse_captions: list[str] | None = None,
+    has_corpus_path: bool | None = None,
 ) -> dict[str, Any]:
     """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
     referring to a verse of a range and/or contained in one receptionWork.
@@ -824,6 +832,12 @@ def list_reception_passages(
     `exclude_verse_captions` drops the passages that point (`refersTo`) at a verse
     or verse group with one of these captions. The match is on the target itself:
     excluding the group "Jn 2" keeps the passages naming "Jn 2:1".
+
+    `has_corpus_path` keeps the passages whose containing work has (True) or lacks
+    (False) a `corpusPath`; a passage contained in no work matches neither. Like
+    the exclusion it is not a criterion in the sense below: on its own it matches
+    too many passages to sort or count. The page is then cut from the passages of
+    the matching works, so that rare matches do not cost a scan of all passages.
 
     A passage reaches a verse in two ways — `receptionPassage -refersTo-> verse`
     and `receptionPassage -refersTo-> verseGroup -contains-> verse` — and both are
@@ -885,6 +899,7 @@ def list_reception_passages(
         "range": verse_range,
         "excludeVerseCaptions": exclude_verse_captions or [],
         "receptionWorkCaption": reception_work_caption or None,
+        "hasCorpusPath": has_corpus_path,
         "includeVerseGroups": include_verse_groups,
         "total": None,
         "offset": offset,
@@ -892,9 +907,14 @@ def list_reception_passages(
     }
 
     if work_id is None and verse_range is None:
-        page = _drop_referring_to(
-            g.V().has("type", "receptionPassage"), excluded_ids
-        ).range_(offset, offset + limit)
+        if has_corpus_path is None:
+            passages = g.V().has("type", "receptionPassage")
+        else:
+            passages = (
+                _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path)
+                .out("contains").has("type", "receptionPassage")
+            )
+        page = _drop_referring_to(passages, excluded_ids).range_(offset, offset + limit)
         rows = _project_listed_passages(page).toList()
         result["passages"] = [_shape_listed_passage(row) for row in rows]
         return result
@@ -912,9 +932,16 @@ def list_reception_passages(
             targets = _verse_range_targets(g, start, end, include_verse_groups).id_().toList()
             t = t.where(__.out("refersTo").hasId(P.within(targets)))
 
+    t = _drop_referring_to(t.dedup(), excluded_ids)
+    if has_corpus_path is not None:
+        t = t.where(
+            _filter_by_corpus_path(
+                __.in_("contains").has("type", "receptionWork"), has_corpus_path
+            )
+        )
+
     rows = (
-        _drop_referring_to(t.dedup(), excluded_ids)
-        .order()
+        t.order()
         .by(__.coalesce(__.values("caption"), __.constant("")), Order.asc)
         .by(T.id, Order.asc)
         .fold()

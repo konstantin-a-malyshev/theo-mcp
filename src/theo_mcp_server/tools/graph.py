@@ -1058,6 +1058,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         endVerseCaption: str | None = None,
         includeVerseGroups: bool = True,
         excludeVerseCaptions: list[str] | None = None,
+        hasCorpusPath: bool | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
@@ -1097,6 +1098,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
             the passages left after the exclusion. This is not a criterion: alone, it
             leaves `total` null and the order unsorted.
 
+            `hasCorpusPath` filters by whether we have the text of the passage, that is
+            whether its reception work is linked to a file of the normalized corpus
+            (`corpusPath`):
+            - true  — only passages of works with a filled `corpusPath`
+            - false — only passages of works without it (missing or empty)
+            - omitted — no filtering
+            It does not say that the passage's locus has been resolved inside the
+            file (see `ctsUrnStatus` for that). Like `excludeVerseCaptions`, it is not
+            a criterion: alone, it leaves `total` null and the order unsorted.
+
             With a criterion, the passages are ordered by caption and `total` is the
             number of all matches, which tells you how far to page. Without any,
             `total` is null and the order is the database's own, not alphabetical (the
@@ -1112,6 +1123,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return gremlin_helpers.list_reception_passages(
                 g, startVerseCaption, endVerseCaption, receptionWorkCaption,
                 includeVerseGroups, offset, limit, excludeVerseCaptions,
+                hasCorpusPath,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
