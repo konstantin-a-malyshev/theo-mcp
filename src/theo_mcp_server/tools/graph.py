@@ -1063,6 +1063,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         limit: int = 50,
         notAnalyzedBy: str | None = None,
         notAnalyzedUnderVersion: str | None = None,
+        notFailedOnBy: str | None = None,
+        notFailedOnUnderVersion: str | None = None,
     ) -> dict[str, Any]:
         """
             List reception passages: `offset` items skipped, at most `limit` returned.
@@ -1127,6 +1129,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
             These are not criteria either: without a work or a verse range `total`
             is null and the order unsorted.
 
+            `notFailedOnBy` / `notFailedOnUnderVersion` leave out, in the same way,
+            the passages an analysis run failed on (`failedOn`, see
+            `update_reception_passage_analysis_run`): they match the `analyst` and
+            `classificationVersion` of that run.
+
             A passage leaves this list once its analysis is stored. So when analysing
             in batches, ask again with the same `offset` instead of advancing it, or
             passages will be skipped.
@@ -1147,6 +1154,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 g, startVerseCaption, endVerseCaption, receptionWorkCaption,
                 includeVerseGroups, offset, limit, excludeVerseCaptions,
                 hasCorpusPath, notAnalyzedBy, notAnalyzedUnderVersion,
+                notFailedOnBy, notFailedOnUnderVersion,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1388,6 +1396,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         startedAt: str | None = None,
         properties: dict[str, Any] | None = None,
         analysisCaptions: list[str] | None = None,
+        failedPassages: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """
         Create a receptionPassageAnalysisRun: one batch run of passage analyses,
@@ -1398,6 +1407,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
         - analysisCaptions — existing analyses to take in; an analysis belongs to
           one run only. A new analysis can join with `runCaption` of
           `create_reception_passage_analysis`.
+        - failedPassages — passages the run tried and got no storable analysis
+          of, linked run -`failedOn`-> receptionPassage. Each is
+          {passageCaption, failureKind, failureReason}; failureKind is
+          no-analysis (the agent wrote none), rejected (what it wrote failed the
+          checks) or repeated-error (given up after several failed sessions)
         - properties, all optional:
           - runStatus — running, completed or interrupted
           - finishedAt — ISO 8601 with a time zone
@@ -1414,7 +1428,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return gremlin_helpers.create_reception_passage_analysis_run(
-                g, caption, startedAt, properties, analysisCaptions
+                g, caption, startedAt, properties, analysisCaptions, failedPassages
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1427,7 +1441,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         """
         Get an analysis run by caption. `analyses` lists the caption and passage of
         each of its analyses; their full content is returned by
-        `list_reception_passage_analyses` with `runCaption`.
+        `list_reception_passage_analyses` with `runCaption`. `failedOn` lists the
+        passages the run failed on, with failureKind and failureReason.
         """
         try:
             g = get_g(ctx)
@@ -1444,17 +1459,23 @@ def register_graph_tools(mcp: FastMCP) -> None:
         newCaption: str | None = None,
         startedAt: str | None = None,
         addAnalysisCaptions: list[str] | None = None,
+        addFailedPassages: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """
         Change an analysis run, found by caption. Only what is passed changes; a
         null or empty value in `properties` clears it. The properties are those of
         `create_reception_passage_analysis_run`; a text such as `comments` is
         replaced, not appended to. `addAnalysisCaptions` takes more analyses in.
+        `addFailedPassages` adds failed passages (items as `failedPassages`
+        of `create_reception_passage_analysis_run`); a passage the run has already
+        failed on gets the new kind and reason. To take one back, use
+        `delete_relationship` with `failedOn`, the run and the passage.
         """
         try:
             g = get_g(ctx)
             return gremlin_helpers.update_reception_passage_analysis_run(
-                g, caption, properties, newCaption, startedAt, addAnalysisCaptions
+                g, caption, properties, newCaption, startedAt, addAnalysisCaptions,
+                addFailedPassages,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1466,7 +1487,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         limit: int = 50,
     ) -> dict[str, Any]:
         """
-        List analysis runs, newest first, each with `analysisCount`: `offset`
+        List analysis runs, newest first, each with `analysisCount` and
+        `failedOnCount`: `offset`
         skipped, at most `limit` returned; `total` counts all runs.
         """
         try:

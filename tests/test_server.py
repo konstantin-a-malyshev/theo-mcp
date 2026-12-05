@@ -788,6 +788,65 @@ async def test_reception_passage_analysis_run_lifecycle(mcp_session):
         )
 
 
+@pytest.mark.anyio
+async def test_reception_passage_failed_on(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    work = f"test_failed_on_WORK_{timestamp}"
+    passage = f"test_failed_on_PASSAGE_{timestamp}"
+    run = f"test_failed_on_RUN_{timestamp}"
+    analyst = "ai:claude-code; model=claude-sonnet-5-5; skill=analyze-reception-passage@test"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    async def listed(**filters):
+        page = await call("list_reception_passages", {"receptionWorkCaption": work, **filters})
+        return [p["caption"] for p in page["passages"]]
+
+    try:
+        await call("create_reception_work", {"caption": work})
+        await call("create_reception_passage", {"caption": passage})
+        await call("create_relationship", {
+            "relationship": "contains", "sourceCaption": work, "targetCaption": passage,
+        })
+        await call("create_reception_passage_analysis_run", {
+            "caption": run,
+            "properties": {"analyst": analyst, "classificationVersion": "0.4"},
+        })
+        item = {"passageCaption": passage, "failureKind": "no-analysis", "failureReason": "first"}
+
+        # nothing is written if an item is wrong
+        wrong = await mcp_session.call_tool("update_reception_passage_analysis_run", {
+            "caption": run, "addFailedPassages": [item, {**item, "failureKind": "other"}],
+        })
+        assert wrong.isError
+
+        await call("update_reception_passage_analysis_run",
+                   {"caption": run, "addFailedPassages": [item]})
+        again = {**item, "failureKind": "rejected", "failureReason": "second"}
+        updated = await call("update_reception_passage_analysis_run",
+                             {"caption": run, "addFailedPassages": [again]})
+        assert updated["failedOn"] == [again]
+        assert updated["failedOnCount"] == 1
+
+        read = await call("get_reception_passage_by_caption", {"caption": passage})
+        assert [r["caption"] for r in read["relationships"]["failedIn"]] == [run]
+
+        assert await listed() == [passage]
+        assert await listed(notFailedOnUnderVersion="0.4") == []
+        assert await listed(notFailedOnBy="analyze-reception-passage@test",
+                            notFailedOnUnderVersion="0.4") == []
+        assert await listed(notFailedOnUnderVersion="0.5") == [passage]
+        assert await listed(notFailedOnBy="analyze-reception-passage@other") == [passage]
+    finally:
+        await mcp_session.call_tool(
+            "delete_reception_passage_analysis_run_by_caption", {"caption": run})
+        await mcp_session.call_tool("delete_reception_passage_by_caption", {"caption": passage})
+        await mcp_session.call_tool("delete_reception_work_by_caption", {"caption": work})
+
+
 async def _collect_reception_works(mcp_session, hasCorpusPath, page=1000):
     """Page through list_reception_works and return the captions it yields."""
     captions = []

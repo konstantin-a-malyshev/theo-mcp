@@ -380,7 +380,20 @@ One batch run of analyses, normally made by theo-research's `run_analysis.py`.
 
 ```
 receptionPassageAnalysisRun -contains-> receptionPassageAnalysis
+receptionPassageAnalysisRun -failedOn-> receptionPassage
 ```
+
+`failedOn` says that the run tried the passage and got no analysis that could be
+stored. Who tried, and under which classification version, are the run's
+`analyst` and `classificationVersion`; the edge carries `failureKind`
+(`no-analysis`, `rejected`, `repeated-error`) and `failureReason` (free text),
+both required, one edge per run and passage. Read from the passage it is
+`failedIn`. It is written with `failedPassages` / `addFailedPassages` of
+the run tools, taken back with `delete_relationship`, and
+`list_reception_passages(notFailedOnBy=..., notFailedOnUnderVersion=...)` leaves
+such passages out. The graph backup keeps the edges with their properties.
+`passagesFailed` counts every failure of the run, so it may exceed the number
+of its `failedOn` edges.
 
 An analysis belongs to at most one run, and need not belong to any. Deleting a
 run keeps its analyses. Tools: `create_` / `get_..._by_caption` / `update_` /

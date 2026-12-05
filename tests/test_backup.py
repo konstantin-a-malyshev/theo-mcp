@@ -260,6 +260,17 @@ def test_edges_between_two_excluded_vertices_are_kept(tmp_path):
     assert manifest["edges"]["excluded_labels"] == ["next"]
 
 
+def test_edge_properties_are_kept_only_where_there_are_some():
+    plain = _edge("refersTo", 1, "notion", 2, "notion")
+    failed = {
+        **_edge("failedOn", 3, "receptionPassageAnalysisRun", 4, "receptionPassage"),
+        "properties": {"failureKind": "rejected", "failureReason": "r"},
+    }
+    records = [_edge_record(r, {"notion"}) for r in (plain, {**plain, "properties": {}}, failed)]
+    assert "properties" not in records[0] and "properties" not in records[1]
+    assert records[2]["properties"] == {"failureKind": "rejected", "failureReason": "r"}
+
+
 def test_parallel_edges_are_not_collapsed():
     rows = [_edge("refersTo", 1, "notion", 2, "notion")] * 2
     records = sort_edge_records([_edge_record(r, {"notion"}) for r in rows])

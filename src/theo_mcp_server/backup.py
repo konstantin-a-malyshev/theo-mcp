@@ -186,7 +186,7 @@ def _vertex_record(row: dict[str, Any]) -> dict[str, Any]:
 def _edge_record(row: dict[str, Any], exported_types: set[str]) -> dict[str, Any]:
     source_type = row["source_type"]
     target_type = row["target_type"]
-    return {
+    record = {
         "label": row["label"],
         "source": {
             "id": int(row["source_id"]),
@@ -201,6 +201,10 @@ def _edge_record(row: dict[str, Any], exported_types: set[str]) -> dict[str, Any
             "exported": target_type in exported_types,
         },
     }
+    # only where there are some, so that the records of other edges stay as they were
+    if row.get("properties"):
+        record["properties"] = {str(k): v for k, v in row["properties"].items()}
+    return record
 
 
 def sort_vertex_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -32,6 +32,7 @@ ALLOWED_EDGE_LABELS: set[str] = {
     "next",
     "writtenBy",
     "analyzes",
+    "failedOn",
 }
 
 # A pre-critical work that receives Scripture (patristic, rabbinic, medieval …).
@@ -199,6 +200,12 @@ RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
     "comments",                # remarks made in the course of the run
     "problems",                # what went wrong
 }
+
+# `receptionPassageAnalysisRun -failedOn-> receptionPassage`: the run tried the
+# passage and got no analysis that could be stored. The run says by whom and under
+# which classification version; the edge carries these two properties.
+FAILURE_KINDS: tuple[str, ...] = ("no-analysis", "rejected", "repeated-error")
+FAILURE_PROPS: tuple[str, ...] = ("failureKind", "failureReason")
 
 # Values of `runStatus`.
 RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")

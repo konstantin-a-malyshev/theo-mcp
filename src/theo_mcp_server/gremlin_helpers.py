@@ -10,7 +10,7 @@ from mcp.server.fastmcp import Context
 from mcp.server.session import ServerSession
 
 from .gremlin_client import AppContext, get_g
-from .schema import ALLOWED_PROPS, LABELS_CANON, RUN_STATUSES
+from .schema import ALLOWED_PROPS, FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, RUN_STATUSES
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
 
@@ -46,6 +46,7 @@ backward_reverse_mapping = {
 # `create_reception_passage_analysis` alone.
 read_only_reverse_mapping = {
     "analyzes"      : "isAnalyzedBy",
+    "failedOn"      : "failedIn",
 }
 
 def reverse_direct_relationship_keys(data: dict[str, Any]) -> dict[str, Any]:
@@ -499,6 +500,7 @@ EDGE_EXPORT_KEYS = (
     "target_id",
     "target_type",
     "target_caption",
+    "properties",
 )
 
 
@@ -518,6 +520,7 @@ def _by_edge_export(t: Any) -> Any:
         .by(__.inV().id_())
         .by(__.coalesce(__.inV().values("type"), __.inV().label()))
         .by(__.coalesce(__.inV().values("caption"), __.constant("")))
+        .by(__.valueMap())
     )
 
 
@@ -798,6 +801,20 @@ def _drop_analyzed(t: Any, analyst: str | None, version: str | None) -> Any:
     return t.not_(analysis)
 
 
+def _drop_failed_on(t: Any, analyst: str | None, version: str | None) -> Any:
+    """Passage traversers minus those a run failed on, matching all that is given:
+    `analyst` (a substring) and `version` (exact). With neither, nothing is dropped.
+    """
+    if analyst is None and version is None:
+        return t
+    run = __.in_(FAILED_ON_EDGE).has("type", RUN_LABEL)
+    if version is not None:
+        run = run.has("classificationVersion", version)
+    if analyst is not None:
+        run = run.has("analyst", TextP.containing(analyst))
+    return t.not_(run)
+
+
 def _project_listed_passages(t: Any) -> Any:
     """Passage traversers -> `{properties, receptionWork, refersTo}` rows."""
     work_summary = __.in_("contains").has("type", "receptionWork").project(
@@ -842,6 +859,8 @@ def list_reception_passages(
     has_corpus_path: bool | None = None,
     not_analyzed_by: str | None = None,
     not_analyzed_under_version: str | None = None,
+    not_failed_on_by: str | None = None,
+    not_failed_on_under_version: str | None = None,
 ) -> dict[str, Any]:
     """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
     referring to a verse of a range and/or contained in one receptionWork.
@@ -859,6 +878,9 @@ def list_reception_passages(
     `not_analyzed_by` (substring of `analyst`) and `not_analyzed_under_version`
     drop the passages already analysed. Given both, only an analysis matching both
     drops its passage. Not a criterion either.
+
+    `not_failed_on_by` and `not_failed_on_under_version` do the same with the runs
+    that failed on a passage, by the run's `analyst` and `classificationVersion`.
 
     A passage reaches a verse in two ways — `receptionPassage -refersTo-> verse`
     and `receptionPassage -refersTo-> verseGroup -contains-> verse` — and both are
@@ -885,6 +907,11 @@ def list_reception_passages(
     version = (
         rc.normalize_classification_version(not_analyzed_under_version)
         if (not_analyzed_under_version or "").strip() else None
+    )
+    failed_by = (not_failed_on_by or "").strip() or None
+    failed_version = (
+        rc.normalize_classification_version(not_failed_on_under_version)
+        if (not_failed_on_under_version or "").strip() else None
     )
 
     work_id = (
@@ -928,6 +955,8 @@ def list_reception_passages(
         "hasCorpusPath": has_corpus_path,
         "notAnalyzedBy": analyst,
         "notAnalyzedUnderVersion": version,
+        "notFailedOnBy": failed_by,
+        "notFailedOnUnderVersion": failed_version,
         "includeVerseGroups": include_verse_groups,
         "total": None,
         "offset": offset,
@@ -943,6 +972,7 @@ def list_reception_passages(
                 .out("contains").has("type", "receptionPassage")
             )
         passages = _drop_analyzed(_drop_referring_to(passages, excluded_ids), analyst, version)
+        passages = _drop_failed_on(passages, failed_by, failed_version)
         page = passages.range_(offset, offset + limit)
         rows = _project_listed_passages(page).toList()
         result["passages"] = [_shape_listed_passage(row) for row in rows]
@@ -962,6 +992,7 @@ def list_reception_passages(
             t = t.where(__.out("refersTo").hasId(P.within(targets)))
 
     t = _drop_analyzed(_drop_referring_to(t.dedup(), excluded_ids), analyst, version)
+    t = _drop_failed_on(t, failed_by, failed_version)
     if has_corpus_path is not None:
         t = t.where(
             _filter_by_corpus_path(
@@ -1281,6 +1312,7 @@ def list_reception_passage_analyses(
 
 RUN_LABEL = "receptionPassageAnalysisRun"
 RUN_EDGE = "contains"
+FAILED_ON_EDGE = "failedOn"
 
 # Everything of a run besides `caption` and `startedAt`.
 RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[RUN_LABEL] - {"caption", "startedAt"}))
@@ -1341,8 +1373,49 @@ def _resolve_run_analyses(
     return ids
 
 
+def _resolve_failed(
+    g: GraphTraversalSource, failed: list[dict[str, Any]]
+) -> dict[int, dict[str, str]]:
+    """{passage id: edge properties}, everything checked before anything is written."""
+    out: dict[int, dict[str, str]] = {}
+    for item in failed:
+        unknown = set(item) - {"passageCaption", *FAILURE_PROPS}
+        if unknown:
+            raise ValueError(f"Unknown keys of a failed passage: {sorted(unknown)}")
+        values = {k: str(item.get(k) or "").strip() for k in ("passageCaption", *FAILURE_PROPS)}
+        missing = [k for k, v in values.items() if not v]
+        if missing:
+            raise ValueError(f"A failed passage needs: {missing}")
+        if values["failureKind"] not in FAILURE_KINDS:
+            raise ValueError(
+                f"Invalid failureKind {values['failureKind']!r}. Must be one of: "
+                f"{list(FAILURE_KINDS)}"
+            )
+        passage_id = get_unique_vertex_id_by_caption(
+            g, values.pop("passageCaption"), "receptionPassage"
+        )
+        out[passage_id] = values
+    return out
+
+
+def _add_failed_on(
+    g: GraphTraversalSource, run_id: int, failed: dict[int, dict[str, str]]
+) -> None:
+    """One `failedOn` edge per passage and run: a repeated one replaces the earlier."""
+    for passage_id, props in failed.items():
+        g.V(run_id).outE(FAILED_ON_EDGE).where(__.inV().hasId(passage_id)).drop().iterate()
+        t = (
+            g.V(run_id).as_("a").V(passage_id).as_("b")
+            .add_e(FAILED_ON_EDGE).from_("a").to("b")
+        )
+        for k, v in props.items():
+            t = t.property(k, v)
+        t.iterate()
+
+
 def read_reception_passage_analysis_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
-    """A run with `analyses`: caption and passage of each, ordered by caption."""
+    """A run with `analyses`: caption and passage of each, ordered by caption; and
+    `failedOn`: the passages it failed on, with the properties of the edge."""
     run = get_vertex_by_id(g, id)
     rows = (
         g.V(id).out(RUN_EDGE).has("type", ANALYSIS_LABEL)
@@ -1353,6 +1426,16 @@ def read_reception_passage_analysis_run(g: GraphTraversalSource, id: int) -> dic
     )
     run["analyses"] = sorted(rows, key=lambda r: r["caption"])
     run["analysisCount"] = len(rows)
+    failed = (
+        g.V(id).outE(FAILED_ON_EDGE)
+        .project("passageCaption", *FAILURE_PROPS)
+        .by(__.coalesce(__.inV().values("caption"), __.constant("")))
+        .by(__.coalesce(__.values("failureKind"), __.constant("")))
+        .by(__.coalesce(__.values("failureReason"), __.constant("")))
+        .toList()
+    )
+    run["failedOn"] = sorted(failed, key=lambda r: r["passageCaption"])
+    run["failedOnCount"] = len(failed)
     return run
 
 
@@ -1362,17 +1445,20 @@ def create_reception_passage_analysis_run(
     started_at: str | None = None,
     properties: dict[str, Any] | None = None,
     analysis_captions: list[str] | None = None,
+    failed_passages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Create a run, optionally taking in analyses that exist already."""
     moment = rc.normalize_analyzed_at(started_at, "startedAt")
     extras = _normalize_run_extras(properties or {})
     analysis_ids = _resolve_run_analyses(g, analysis_captions or [])
+    failed = _resolve_failed(g, failed_passages or [])
     props = {"caption": (caption or "").strip() or f"Analysis run {moment}", "startedAt": moment}
     props.update({k: v for k, v in extras.items() if v is not None})
 
     new_id = int(create_vertex(g, RUN_LABEL, props)["created"]["internal_id"])
     for analysis_id in analysis_ids:
         create_edge(g, RUN_EDGE, new_id, analysis_id)
+    _add_failed_on(g, new_id, failed)
     return read_reception_passage_analysis_run(g, new_id)
 
 
@@ -1383,6 +1469,7 @@ def update_reception_passage_analysis_run(
     new_caption: str | None = None,
     started_at: str | None = None,
     add_analysis_captions: list[str] | None = None,
+    add_failed_passages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Change some properties of a run (None or "" clears one) and add analyses."""
     id = get_unique_vertex_id_by_caption(g, caption, RUN_LABEL)
@@ -1395,7 +1482,8 @@ def update_reception_passage_analysis_run(
             raise ValueError(f"Vertex already exists: label={RUN_LABEL} caption={renamed}")
         changes["caption"] = renamed
     analysis_ids = _resolve_run_analyses(g, add_analysis_captions or [], id)
-    if not changes and not add_analysis_captions:
+    failed = _resolve_failed(g, add_failed_passages or [])
+    if not changes and not add_analysis_captions and not failed:
         raise ValueError("Nothing to update")
 
     sets = validate_and_fix_properties(
@@ -1411,6 +1499,7 @@ def update_reception_passage_analysis_run(
         g.V(id).properties(*drops).drop().iterate()
     for analysis_id in analysis_ids:
         create_edge(g, RUN_EDGE, id, analysis_id)
+    _add_failed_on(g, id, failed)
     return read_reception_passage_analysis_run(g, id)
 
 
@@ -1430,13 +1519,18 @@ def list_reception_passage_analysis_runs(
         .by(__.coalesce(__.values("startedAt"), __.constant("")), Order.desc)
         .by(T.id, Order.asc)
         .range_(offset, offset + limit)
-        .project("properties", "analysisCount")
+        .project("properties", "analysisCount", "failedOnCount")
         .by(__.valueMap(True))
         .by(__.out(RUN_EDGE).has("type", ANALYSIS_LABEL).count())
+        .by(__.outE(FAILED_ON_EDGE).count())
         .toList()
     )
     runs = [
-        {**flatten_value_map(row["properties"]), "analysisCount": int(row["analysisCount"])}
+        {
+            **flatten_value_map(row["properties"]),
+            "analysisCount": int(row["analysisCount"]),
+            "failedOnCount": int(row["failedOnCount"]),
+        }
         for row in rows
     ]
     return {"total": total, "offset": offset, "limit": limit, "runs": runs}
