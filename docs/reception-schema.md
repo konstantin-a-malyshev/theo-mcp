@@ -263,6 +263,8 @@ classification, so a re-analysis is a new vertex, never an overwrite; the update
 tool is for corrections. Tools: `create_` / `get_..._by_caption` / `update_` /
 `delete_..._by_caption` `reception_passage_analysis`, and
 `list_reception_passage_analyses` (by passage, analyst, version).
+The passages still to be analysed come from
+`list_reception_passages(notAnalyzedBy=..., notAnalyzedUnderVersion=...)`.
 
 | Property | Meaning |
 |---|---|

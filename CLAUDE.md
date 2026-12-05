@@ -59,7 +59,7 @@ The reception types are documented in [docs/reception-schema.md](docs/reception-
 
 Tool implementations live in [src/theo_mcp_server/tools/](src/theo_mcp_server/tools):
 
-- `graph.py` — all graph MCP tools: CRUD for notions/notionGroups/verses/verseGroups/quotations/scholarlyWorks/receptionWorks/receptionPassages/receptionPassageAnalyses/analysis runs/persons, relationships, search, trees, caption rename, reception passage listing (by verse range and/or work, optionally excluding exact `refersTo` targets, filtered by the work's `corpusPath`).
+- `graph.py` — all graph MCP tools: CRUD for notions/notionGroups/verses/verseGroups/quotations/scholarlyWorks/receptionWorks/receptionPassages/receptionPassageAnalyses/analysis runs/persons, relationships, search, trees, caption rename, reception passage listing (by verse range and/or work, optionally excluding exact `refersTo` targets, filtered by the work's `corpusPath` and by the absence of an analysis by an analyst and/or under a classification version).
 - `diagram.py` — Graphviz-based SVG diagram generation (`create_diagram_by_captions`, `change_caption`). Depends on the `graphviz` Python package and the system `dot` binary being on PATH.
 - `backup.py` — `create_graph_backup`, the JSON export of the whole graph. Serialization and file writing live in [backup.py](src/theo_mcp_server/backup.py) (module, not the tool file); the Gremlin reads are `export_vertices_by_type` / `export_edges_for_types` in `gremlin_helpers.py`.
 

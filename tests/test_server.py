@@ -1047,6 +1047,53 @@ async def test_list_reception_passages(mcp_session):
                 for p in payload["passages"]
             )
 
+        # analyses drop a passage only when analyst and version match together
+        analyst = f"human:{prefix} {timestamp}"
+        analyses = []
+        for passage, by, version, moment in (
+            (direct_caption, analyst, "0.4", "2026-01-01T00:00:00Z"),
+            (via_group_caption, analyst, "0.3", "2026-01-01T00:00:01Z"),
+            (via_group_caption, f"{analyst} other", "0.5", "2026-01-01T00:00:02Z"),
+        ):
+            created = await mcp_session.call_tool(
+                "create_reception_passage_analysis",
+                {
+                    "passageCaption": passage,
+                    "analyst": by,
+                    "classificationVersion": version,
+                    "analyzedAt": moment,
+                },
+            )
+            analyses.append(created.structuredContent["caption"])
+        try:
+            for filters, left in (
+                ({"notAnalyzedBy": analyst, "notAnalyzedUnderVersion": "0.4"}, [via_group_caption]),
+                ({"notAnalyzedBy": analyst, "notAnalyzedUnderVersion": "0.3"}, [direct_caption]),
+                # the analyst and the version of two different analyses
+                (
+                    {"notAnalyzedBy": f"{analyst} other", "notAnalyzedUnderVersion": "0.3"},
+                    [direct_caption, via_group_caption],
+                ),
+                ({"notAnalyzedBy": f"{analyst} other"}, [direct_caption]),
+                ({"notAnalyzedBy": analyst}, []),
+                ({"notAnalyzedUnderVersion": "0.4"}, [via_group_caption]),
+                ({"notAnalyzedBy": "human:nobody"}, [direct_caption, via_group_caption]),
+            ):
+                assert await _range_captions(mcp_session, {**by_work, **filters}) == (
+                    len(left), left,
+                ), filters
+            # alone they filter the page without counting
+            total_alone, page_alone = await _range_captions(
+                mcp_session, {"notAnalyzedBy": analyst, "limit": 3}
+            )
+            assert total_alone is None
+            assert len(page_alone) == 3
+        finally:
+            for caption in analyses:
+                await mcp_session.call_tool(
+                    "delete_reception_passage_analysis_by_caption", {"caption": caption}
+                )
+
         # no criteria: a page of all passages, neither counted nor sorted
         unfiltered_total, unfiltered = await _range_captions(mcp_session, {"limit": 3})
         assert unfiltered_total is None

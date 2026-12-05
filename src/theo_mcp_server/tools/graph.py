@@ -1061,6 +1061,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         hasCorpusPath: bool | None = None,
         offset: int = 0,
         limit: int = 50,
+        notAnalyzedBy: str | None = None,
+        notAnalyzedUnderVersion: str | None = None,
     ) -> dict[str, Any]:
         """
             List reception passages: `offset` items skipped, at most `limit` returned.
@@ -1108,6 +1110,27 @@ def register_graph_tools(mcp: FastMCP) -> None:
             file (see `ctsUrnStatus` for that). Like `excludeVerseCaptions`, it is not
             a criterion: alone, it leaves `total` null and the order unsorted.
 
+            `notAnalyzedBy` / `notAnalyzedUnderVersion` find the passages still to be
+            analysed (see `create_reception_passage_analysis`):
+            - both — leaves out the passages that have an analysis by that analyst
+              under that classification version; analyses by others, or under other
+              versions, do not count
+            - `notAnalyzedBy` alone — passages the analyst has not analysed under
+              any version
+            - `notAnalyzedUnderVersion` alone — passages nobody has analysed under
+              that version
+            `notAnalyzedBy` is a substring of the stored `analyst`, as in
+            `list_reception_passage_analyses`: "model=claude-opus-5-5" counts the
+            model's analyses whatever the skill version or effort, a full analyst
+            string is narrower. A misspelled analyst matches no analysis and so
+            leaves nothing out. `notAnalyzedUnderVersion` is exact, e.g. "0.4".
+            These are not criteria either: without a work or a verse range `total`
+            is null and the order unsorted.
+
+            A passage leaves this list once its analysis is stored. So when analysing
+            in batches, ask again with the same `offset` instead of advancing it, or
+            passages will be skipped.
+
             With a criterion, the passages are ordered by caption and `total` is the
             number of all matches, which tells you how far to page. Without any,
             `total` is null and the order is the database's own, not alphabetical (the
@@ -1123,7 +1146,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return gremlin_helpers.list_reception_passages(
                 g, startVerseCaption, endVerseCaption, receptionWorkCaption,
                 includeVerseGroups, offset, limit, excludeVerseCaptions,
-                hasCorpusPath,
+                hasCorpusPath, notAnalyzedBy, notAnalyzedUnderVersion,
             )
         except Exception:
             raise ToolError(traceback.format_exc())

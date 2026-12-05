@@ -783,6 +783,21 @@ def _drop_referring_to(t: Any, target_ids: list[Any]) -> Any:
     return t.not_(__.out("refersTo").hasId(P.within(target_ids)))
 
 
+def _drop_analyzed(t: Any, analyst: str | None, version: str | None) -> Any:
+    """Passage traversers minus those with an analysis matching all that is given:
+    `analyst` (a substring) and `version` (exact). With neither, nothing is dropped.
+    """
+    if analyst is None and version is None:
+        return t
+    # one analysis has to match both, so both filters sit on the same traverser
+    analysis = __.in_(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL)
+    if version is not None:
+        analysis = analysis.has("classificationVersion", version)
+    if analyst is not None:
+        analysis = analysis.has("analyst", TextP.containing(analyst))
+    return t.not_(analysis)
+
+
 def _project_listed_passages(t: Any) -> Any:
     """Passage traversers -> `{properties, receptionWork, refersTo}` rows."""
     work_summary = __.in_("contains").has("type", "receptionWork").project(
@@ -825,6 +840,8 @@ def list_reception_passages(
     limit: int = 50,
     exclude_verse_captions: list[str] | None = None,
     has_corpus_path: bool | None = None,
+    not_analyzed_by: str | None = None,
+    not_analyzed_under_version: str | None = None,
 ) -> dict[str, Any]:
     """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
     referring to a verse of a range and/or contained in one receptionWork.
@@ -838,6 +855,10 @@ def list_reception_passages(
     the exclusion it is not a criterion in the sense below: on its own it matches
     too many passages to sort or count. The page is then cut from the passages of
     the matching works, so that rare matches do not cost a scan of all passages.
+
+    `not_analyzed_by` (substring of `analyst`) and `not_analyzed_under_version`
+    drop the passages already analysed. Given both, only an analysis matching both
+    drops its passage. Not a criterion either.
 
     A passage reaches a verse in two ways — `receptionPassage -refersTo-> verse`
     and `receptionPassage -refersTo-> verseGroup -contains-> verse` — and both are
@@ -860,6 +881,11 @@ def list_reception_passages(
         raise ValueError(f"limit must be > 0, got {limit}")
     if end_verse_caption and not start_verse_caption:
         raise ValueError("endVerseCaption needs startVerseCaption")
+    analyst = (not_analyzed_by or "").strip() or None
+    version = (
+        rc.normalize_classification_version(not_analyzed_under_version)
+        if (not_analyzed_under_version or "").strip() else None
+    )
 
     work_id = (
         get_unique_vertex_id_by_caption(g, reception_work_caption, "receptionWork")
@@ -900,6 +926,8 @@ def list_reception_passages(
         "excludeVerseCaptions": exclude_verse_captions or [],
         "receptionWorkCaption": reception_work_caption or None,
         "hasCorpusPath": has_corpus_path,
+        "notAnalyzedBy": analyst,
+        "notAnalyzedUnderVersion": version,
         "includeVerseGroups": include_verse_groups,
         "total": None,
         "offset": offset,
@@ -914,7 +942,8 @@ def list_reception_passages(
                 _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path)
                 .out("contains").has("type", "receptionPassage")
             )
-        page = _drop_referring_to(passages, excluded_ids).range_(offset, offset + limit)
+        passages = _drop_analyzed(_drop_referring_to(passages, excluded_ids), analyst, version)
+        page = passages.range_(offset, offset + limit)
         rows = _project_listed_passages(page).toList()
         result["passages"] = [_shape_listed_passage(row) for row in rows]
         return result
@@ -932,7 +961,7 @@ def list_reception_passages(
             targets = _verse_range_targets(g, start, end, include_verse_groups).id_().toList()
             t = t.where(__.out("refersTo").hasId(P.within(targets)))
 
-    t = _drop_referring_to(t.dedup(), excluded_ids)
+    t = _drop_analyzed(_drop_referring_to(t.dedup(), excluded_ids), analyst, version)
     if has_corpus_path is not None:
         t = t.where(
             _filter_by_corpus_path(
