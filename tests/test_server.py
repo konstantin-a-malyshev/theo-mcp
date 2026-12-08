@@ -1141,6 +1141,50 @@ async def test_list_reception_passages(mcp_session):
                 for p in payload["passages"]
             )
 
+        # the period limit reads the work's dateNotBefore; an undated work passes
+        assert await _range_captions(mcp_session, {**by_work, "workDateNotBeforeMax": 500}) == both
+        for date, expected in ((400, both), (500, both), (501, (0, []))):
+            await mcp_session.call_tool(
+                "update_reception_work",
+                {"caption": work_caption, "properties": {"dateNotBefore": date}},
+            )
+            assert await _range_captions(
+                mcp_session, {**by_work, "workDateNotBeforeMax": 500}
+            ) == expected, date
+        # workDateNotAfterMax reads the other end of the dating; a work dated 401–899
+        # passes the dateNotBefore limit only, and an undated end passes
+        await mcp_session.call_tool(
+            "update_reception_work",
+            {"caption": work_caption, "properties": {"dateNotBefore": 401}},
+        )
+        for args, expected in (
+            ({"workDateNotAfterMax": 500}, both),  # no dateNotAfter yet
+            ({"workDateNotBeforeMax": 500}, both),
+        ):
+            assert await _range_captions(mcp_session, {**by_work, **args}) == expected, args
+        await mcp_session.call_tool(
+            "update_reception_work",
+            {"caption": work_caption, "properties": {"dateNotAfter": 899}},
+        )
+        for args, expected in (
+            ({"workDateNotBeforeMax": 500}, both),
+            ({"workDateNotAfterMax": 500}, (0, [])),
+            ({"workDateNotAfterMax": 899}, both),
+            ({"workDateNotBeforeMax": 500, "workDateNotAfterMax": 500}, (0, [])),
+        ):
+            assert await _range_captions(mcp_session, {**by_work, **args}) == expected, args
+        await mcp_session.call_tool(
+            "update_reception_work",
+            {"caption": work_caption, "properties": {"dateNotAfter": 500}},
+        )
+        assert await _range_captions(mcp_session, {**by_work, "workDateNotAfterMax": 500}) == both
+        for args in ({"workDateNotBeforeMax": 500}, {"workDateNotAfterMax": 500}):
+            result = await mcp_session.call_tool(
+                "list_reception_passages", {**args, "limit": 3}
+            )
+            assert result.structuredContent["total"] is None
+            assert result.structuredContent["passages"]
+
         # analyses drop a passage only when analyst and version match together
         analyst = f"human:{prefix} {timestamp}"
         analyses = []

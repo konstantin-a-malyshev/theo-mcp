@@ -1065,6 +1065,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         notAnalyzedUnderVersion: str | None = None,
         notFailedOnBy: str | None = None,
         notFailedOnUnderVersion: str | None = None,
+        workDateNotBeforeMax: int | None = None,
+        workDateNotAfterMax: int | None = None,
     ) -> dict[str, Any]:
         """
             List reception passages: `offset` items skipped, at most `limit` returned.
@@ -1134,6 +1136,18 @@ def register_graph_tools(mcp: FastMCP) -> None:
             `update_reception_passage_analysis_run`): they match the `analyst` and
             `classificationVersion` of that run.
 
+            `workDateNotAfterMax` / `workDateNotBeforeMax` limit the period by the
+            dates of the passage's work:
+            - `workDateNotAfterMax=500` — only works whose `dateNotAfter` is at most
+              500, that is works certainly written by the end of the 5th century
+            - `workDateNotBeforeMax=500` — only works whose `dateNotBefore` is at
+              most 500, that is works that may have been written by then (a wider
+              net: a work dated 401–899 passes)
+            A work lacking the date in question passes, since an undated work may
+            still belong to the period. Given both, both hold. Like `hasCorpusPath`,
+            they are not criteria: alone, they leave `total` null and the order
+            unsorted.
+
             A passage leaves this list once its analysis is stored. So when analysing
             in batches, ask again with the same `offset` instead of advancing it, or
             passages will be skipped.
@@ -1154,7 +1168,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 g, startVerseCaption, endVerseCaption, receptionWorkCaption,
                 includeVerseGroups, offset, limit, excludeVerseCaptions,
                 hasCorpusPath, notAnalyzedBy, notAnalyzedUnderVersion,
-                notFailedOnBy, notFailedOnUnderVersion,
+                notFailedOnBy, notFailedOnUnderVersion, workDateNotBeforeMax,
+                workDateNotAfterMax,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1165,6 +1180,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         hasCorpusPath: bool | None = None,
         offset: int = 0,
         limit: int = 100,
+        dateNotBeforeMax: int | None = None,
+        dateNotAfterMax: int | None = None,
     ) -> list[dict[str, Any]]:
         """
             List reception works, ordered by caption: `offset` items skipped,
@@ -1175,10 +1192,18 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - true  — only works with a filled `corpusPath`
             - false — only works still unmatched (property missing or empty)
             - omitted — all reception works
+
+            `dateNotAfterMax` keeps the works whose `dateNotAfter` is at most this
+            year (e.g. 500: certainly written by then); `dateNotBeforeMax` those whose
+            `dateNotBefore` is (e.g. 500: possibly written by then). A work lacking
+            the date in question is kept, since an undated work may still belong to
+            the period. Given both, both hold.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.list_reception_works(g, hasCorpusPath, offset, limit)
+            return gremlin_helpers.list_reception_works(
+                g, hasCorpusPath, offset, limit, dateNotBeforeMax, dateNotAfterMax
+            )
         except Exception:
             raise ToolError(traceback.format_exc())
 

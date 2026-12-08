@@ -114,13 +114,41 @@ def _filter_by_corpus_path(t: Any, has_corpus_path: bool | None) -> Any:
     return t
 
 
+def _filter_by_work_date(
+    t: Any,
+    date_not_before_max: int | None = None,
+    date_not_after_max: int | None = None,
+) -> Any:
+    """receptionWork traversers narrowed by their dates; both limits combine with AND.
+
+    `date_not_before_max`: `dateNotBefore` <= the limit (the work may be that early).
+    `date_not_after_max`: `dateNotAfter` <= the limit (the work is certainly that early).
+    A work lacking the property passes that limit: an undated work is not known to
+    fall outside the period. `None` keeps all.
+    """
+    if date_not_before_max is not None:
+        t = t.or_(
+            __.hasNot("dateNotBefore"),
+            __.has("dateNotBefore", P.lte(date_not_before_max)),
+        )
+    if date_not_after_max is not None:
+        t = t.or_(
+            __.hasNot("dateNotAfter"),
+            __.has("dateNotAfter", P.lte(date_not_after_max)),
+        )
+    return t
+
+
 def list_reception_works(
     g: GraphTraversalSource,
     has_corpus_path: bool | None = None,
     offset: int = 0,
     limit: int = 100,
+    date_not_before_max: int | None = None,
+    date_not_after_max: int | None = None,
 ) -> list[dict[str, Any]]:
-    """List receptionWorks, optionally filtered by whether `corpusPath` is filled.
+    """List receptionWorks, optionally filtered by whether `corpusPath` is filled
+    and by `dateNotBefore` / `dateNotAfter` (see `_filter_by_work_date`).
 
     `has_corpus_path=True` keeps only works already linked to a file of the
     normalized corpus, `False` only those still unmatched; `None` keeps all.
@@ -132,7 +160,11 @@ def list_reception_works(
     if limit <= 0:
         raise ValueError(f"limit must be > 0, got {limit}")
 
-    t = _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path)
+    t = _filter_by_work_date(
+        _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path),
+        date_not_before_max,
+        date_not_after_max,
+    )
 
     raw_list = (
         t.order().by("caption", Order.asc)
@@ -864,9 +896,16 @@ def list_reception_passages(
     not_analyzed_under_version: str | None = None,
     not_failed_on_by: str | None = None,
     not_failed_on_under_version: str | None = None,
+    work_date_not_before_max: int | None = None,
+    work_date_not_after_max: int | None = None,
 ) -> dict[str, Any]:
     """ReceptionPassages, paged by `offset`/`limit`, optionally narrowed to those
     referring to a verse of a range and/or contained in one receptionWork.
+
+    `work_date_not_before_max` / `work_date_not_after_max` keep the passages whose
+    containing work has `dateNotBefore` / `dateNotAfter` <= the limit, or lacks that
+    date (an undated work may still belong to the period); given both, both hold. A passage contained in no work does not match. Like
+    `has_corpus_path`, not a criterion: on its own it leaves `total` None.
 
     `exclude_verse_captions` drops the passages that point (`refersTo`) at a verse
     or verse group with one of these captions. The match is on the target itself:
@@ -956,6 +995,8 @@ def list_reception_passages(
         "excludeVerseCaptions": exclude_verse_captions or [],
         "receptionWorkCaption": reception_work_caption or None,
         "hasCorpusPath": has_corpus_path,
+        "workDateNotBeforeMax": work_date_not_before_max,
+        "workDateNotAfterMax": work_date_not_after_max,
         "notAnalyzedBy": analyst,
         "notAnalyzedUnderVersion": version,
         "notFailedOnBy": failed_by,
@@ -967,11 +1008,16 @@ def list_reception_passages(
     }
 
     if work_id is None and verse_range is None:
-        if has_corpus_path is None:
+        if (has_corpus_path is None and work_date_not_before_max is None
+                and work_date_not_after_max is None):
             passages = g.V().has("type", "receptionPassage")
         else:
             passages = (
-                _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path)
+                _filter_by_work_date(
+                    _filter_by_corpus_path(g.V().has("type", "receptionWork"), has_corpus_path),
+                    work_date_not_before_max,
+                    work_date_not_after_max,
+                )
                 .out("contains").has("type", "receptionPassage")
             )
         passages = _drop_analyzed(_drop_referring_to(passages, excluded_ids), analyst, version)
@@ -1000,6 +1046,14 @@ def list_reception_passages(
         t = t.where(
             _filter_by_corpus_path(
                 __.in_("contains").has("type", "receptionWork"), has_corpus_path
+            )
+        )
+    if work_date_not_before_max is not None or work_date_not_after_max is not None:
+        t = t.where(
+            _filter_by_work_date(
+                __.in_("contains").has("type", "receptionWork"),
+                work_date_not_before_max,
+                work_date_not_after_max,
             )
         )
 
