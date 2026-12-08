@@ -10,7 +10,10 @@ from mcp.server.fastmcp import Context
 from mcp.server.session import ServerSession
 
 from .gremlin_client import AppContext, get_g
-from .schema import ALLOWED_PROPS, FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, RUN_STATUSES
+from .schema import (
+    ALLOWED_PROPS, ANALYSIS_REVIEW_DEFAULT, ANALYSIS_REVIEW_FIELDS, ANALYSIS_REVIEW_STATUSES,
+    FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, RUN_STATUSES,
+)
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
 
@@ -1049,6 +1052,10 @@ ANALYSIS_EXTRA_PROPS = (
     "opponents",
     "evidence",
     "analystNotes",
+    "reviewStatus",
+    "reviewer",
+    "reviewedAt",
+    "reviewNote",
 )
 # Fields stored as "; "-joined dimension ids and read back as lists.
 _ANALYSIS_DIMENSION_LISTS = ("strainedDimensions", "failedDimensions")
@@ -1080,6 +1087,15 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
             out[key] = rc.normalize_cost_usd(raw)
         elif key == "strainedDimensions":
             out[key] = rc.normalize_dimension_list(raw, key)
+        elif key == "reviewStatus" and raw is not None and str(raw).strip():
+            if str(raw).strip() not in ANALYSIS_REVIEW_STATUSES:
+                raise ValueError(
+                    f"Invalid reviewStatus {raw!r}. Must be one of: {list(ANALYSIS_REVIEW_STATUSES)} "
+                    "(null sets it back to unreviewed)"
+                )
+            out[key] = str(raw).strip()
+        elif key == "reviewedAt" and raw is not None and str(raw).strip():
+            out[key] = rc.normalize_analyzed_at(raw, key)
         elif raw is None:
             out[key] = None
         elif isinstance(raw, (list, tuple)):
@@ -1089,6 +1105,32 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
     for key in ("translationEn", "translationRu"):
         if out.get(key) is not None:
             rc.check_passage_markup(out[key], key)
+    return out
+
+
+def _settle_review(current: dict[str, Any], extras: dict[str, Any]) -> dict[str, Any]:
+    """The review fields of an analysis after a change, as `extras` completed.
+
+    `current` is what is stored ({} for a new analysis). The status is `unreviewed`
+    unless a verdict is given; clearing it also sets it back. A verdict needs a
+    `reviewer`, and `reviewedAt` defaults to now whenever the verdict is new.
+    `reviewer`, `reviewedAt` and `reviewNote` may be set at any status, a note on an
+    unreviewed analysis included, and are never dropped by a change of status.
+    """
+    out = dict(extras)
+    status = (extras["reviewStatus"] if "reviewStatus" in extras
+              else current.get("reviewStatus")) or ANALYSIS_REVIEW_DEFAULT
+    out["reviewStatus"] = status
+    if status == ANALYSIS_REVIEW_DEFAULT:
+        return out
+    reviewer = extras["reviewer"] if "reviewer" in extras else current.get("reviewer")
+    if not reviewer:
+        raise ValueError(f"reviewStatus {status!r} needs a reviewer (a person's name)")
+    if extras.get("reviewedAt") is None and (
+        "reviewedAt" in extras or not current.get("reviewedAt")
+        or current.get("reviewStatus") != status
+    ):
+        out["reviewedAt"] = rc.normalize_analyzed_at(None, "reviewedAt")
     return out
 
 
@@ -1150,7 +1192,7 @@ def create_reception_passage_analysis(
         "classificationVersion": version,
     }
     dims = {k: v for k, v in rc.normalize_classification(classification or {}).items() if v is not None}
-    extras = _normalize_analysis_extras(properties or {})
+    extras = _settle_review({}, _normalize_analysis_extras(properties or {}))
     props.update(dims)
     props.update({k: v for k, v in extras.items() if v is not None})
     failed = rc.failed_dimensions(dims)
@@ -1202,7 +1244,10 @@ def update_reception_passage_analysis(
             sets["caption"] = new_caption
 
     changed_dims = rc.normalize_classification(classification or {})
-    for key, value in {**changed_dims, **_normalize_analysis_extras(properties or {})}.items():
+    extras = _normalize_analysis_extras(properties or {})
+    if any(k == "reviewStatus" or k in ANALYSIS_REVIEW_FIELDS for k in extras):
+        extras = _settle_review(current, extras)
+    for key, value in {**changed_dims, **extras}.items():
         if value is None:
             if key in current:
                 drops.append(key)
@@ -1241,18 +1286,25 @@ def list_reception_passage_analyses(
     limit: int = 50,
     with_failures: bool | None = None,
     run_caption: str | None = None,
+    review_status: str | None = None,
 ) -> dict[str, Any]:
     """Analyses, newest first, optionally of one passage or run, by analyst or version.
 
     `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
     a family of analysts. `with_failures` keeps only the analyses where some
     dimension carries a failure marker (True) or none does (False). `total`
-    counts all matches, not just the page.
+    counts all matches, not just the page. `review_status` is "unreviewed",
+    "accepted" or "rejected" (an analysis with no status counts as unreviewed).
     """
     if offset < 0:
         raise ValueError(f"offset must be >= 0, got {offset}")
     if limit <= 0:
         raise ValueError(f"limit must be > 0, got {limit}")
+    review = (review_status or "").strip() or None
+    if review is not None and review not in ANALYSIS_REVIEW_STATUSES:
+        raise ValueError(
+            f"Invalid reviewStatus {review_status!r}. Must be one of: {list(ANALYSIS_REVIEW_STATUSES)}"
+        )
 
     passage_id = (
         get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
@@ -1277,6 +1329,11 @@ def list_reception_passage_analyses(
             t = t.has("failedDimensions")
         elif with_failures is False:
             t = t.hasNot("failedDimensions")
+        if review == "unreviewed":
+            # analyses made before the field existed carry none
+            t = t.or_(__.hasNot("reviewStatus"), __.has("reviewStatus", "unreviewed"))
+        elif review is not None:
+            t = t.has("reviewStatus", review)
         return t
 
     total = int(matches().count().next())

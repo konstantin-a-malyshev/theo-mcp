@@ -172,6 +172,11 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "evidence",
     # the analyst's own remarks, including on dimensions that need rework
     "analystNotes",
+    # a person's verdict on the analysis; absent until someone has looked at it
+    "reviewStatus",            # one of ANALYSIS_REVIEW_STATUSES; new analyses: unreviewed
+    "reviewer",                # who gave the verdict
+    "reviewedAt",              # when, in the form of `analyzedAt`
+    "reviewNote",              # why: what is wrong with it, or what was checked
 }
 
 # One batch run of passage analyses:
@@ -206,6 +211,12 @@ RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
 # which classification version; the edge carries these two properties.
 FAILURE_KINDS: tuple[str, ...] = ("no-analysis", "rejected", "repeated-error")
 FAILURE_PROPS: tuple[str, ...] = ("failureKind", "failureReason")
+
+# Values of an analysis's `reviewStatus`. `unreviewed` is the default; the other two are a
+# person's verdict, which comes with `reviewer` and `reviewedAt`.
+ANALYSIS_REVIEW_STATUSES: tuple[str, ...] = ("unreviewed", "accepted", "rejected")
+ANALYSIS_REVIEW_DEFAULT = "unreviewed"
+ANALYSIS_REVIEW_FIELDS: tuple[str, ...] = ("reviewer", "reviewedAt", "reviewNote")
 
 # Values of `runStatus`.
 RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")

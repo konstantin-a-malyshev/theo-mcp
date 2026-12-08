@@ -1264,6 +1264,17 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 dimension, e.g. "R.wording: 305.30 «φάγωμεν αὐτοῦ τῆς σαρκός»"
               - analystNotes — the analyst's own remarks: why a dimension failed, which
                 dimensions or values should be reworked, doubts about the text
+              a person's verdict, normally set later with `update_reception_passage_analysis`:
+              - reviewStatus — "unreviewed" (the default), "accepted" or "rejected".
+                A verdict (accepted, rejected) needs `reviewer`; a rejected analysis is not
+                redone by the same procedure: whether and how it is handled is decided
+                apart from this field. Null sets it back to unreviewed.
+              - reviewer — the person who reviewed it, e.g. "Konstantin Malyshev"
+              - reviewedAt — when, ISO 8601 with a time zone as `analyzedAt`; default: now,
+                whenever the verdict is new
+              - reviewNote — the reviewer's comment: why the analysis was accepted or
+                rejected, what is wrong with it, or what was checked. These three may be
+                set at any status; none is dropped by a change of status.
 
             The server does not know the classification and trusts the analyst to have
             applied the version named in `classificationVersion`: it checks only the form
@@ -1365,6 +1376,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         offset: int = 0,
         limit: int = 50,
         runCaption: str | None = None,
+        reviewStatus: str | None = None,
     ) -> dict[str, Any]:
         """
         List reception passage analyses, newest first: `offset` skipped, at most
@@ -1379,12 +1391,14 @@ def register_graph_tools(mcp: FastMCP) -> None:
           marker (`!no-fit`, `!undecided[...]`, `!ill-posed`, `!insufficient-text`);
           false: only analyses without one. Read `failedDimensions` and
           `analystNotes` to see what failed and why.
+        - reviewStatus — "unreviewed", "accepted" or "rejected" (see `reviewStatus` of
+          `create_reception_passage_analysis`)
         """
         try:
             g = get_g(ctx)
             return gremlin_helpers.list_reception_passage_analyses(
                 g, passageCaption, analyst, classificationVersion, offset, limit, withFailures,
-                runCaption,
+                runCaption, reviewStatus,
             )
         except Exception:
             raise ToolError(traceback.format_exc())

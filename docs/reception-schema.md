@@ -295,6 +295,13 @@ The passages still to be analysed come from
 | `opponents` | the individual opponents, `<family or kind>: <name>`, `"; "`-separated — the classification records only families and leaves the persons to the analysis |
 | `evidence` | the lines and words each value rests on, one line per dimension |
 | `analystNotes` | the analyst's own remarks: why a dimension failed, which dimensions or values should be reworked, doubts about the text |
+| `reviewStatus` | `unreviewed` (the default, set by the server), `accepted` or `rejected`: a person's verdict on the analysis. `list_reception_passage_analyses(reviewStatus=...)` selects by it. A rejected analysis is not put back into the queue of passages to analyse: it needs a procedure of its own |
+| `reviewer` | the person who reviewed the analysis; required with `accepted` / `rejected` |
+| `reviewedAt` | when the verdict was given, in the form of `analyzedAt`; defaults to now when a verdict is set |
+| `reviewNote` | the reviewer's comment: why the analysis was accepted or rejected, what is wrong with it, or what was checked |
+
+`reviewer`, `reviewedAt` and `reviewNote` may be set at any status, and a change of status does not drop
+them. Analyses made before the field existed carry none and count as `unreviewed`.
 
 The five text fields record what the analyst actually read: where the passage
 and its context begin and end is the analyst's decision, so they belong to the

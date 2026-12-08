@@ -667,6 +667,41 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert updated["strainedDimensions"] == []
         assert updated["failedDimensions"] == ["C.stance"]
         assert updated["contextPurpose"] == "checked"
+        assert updated["reviewStatus"] == "unreviewed"
+
+        for bad_props in ({"reviewStatus": "maybe"}, {"reviewStatus": "rejected"}):
+            bad_review = await mcp_session.call_tool(
+                "update_reception_passage_analysis", {"caption": caption, "properties": bad_props}
+            )
+            assert bad_review.isError, bad_props
+        noted = (await mcp_session.call_tool(
+            "update_reception_passage_analysis",
+            {"caption": caption, "properties": {"reviewNote": "to look at again"}},
+        )).structuredContent
+        assert noted["reviewStatus"] == "unreviewed"
+        assert noted["reviewNote"] == "to look at again"
+        reviewed = (await mcp_session.call_tool(
+            "update_reception_passage_analysis",
+            {"caption": caption,
+             "properties": {"reviewStatus": "rejected", "reviewer": "Jane Doe",
+                            "reviewNote": "exegesis is wrong"}},
+        )).structuredContent
+        assert reviewed["reviewStatus"] == "rejected"
+        assert reviewed["reviewer"] == "Jane Doe"
+        assert reviewed["reviewedAt"].endswith("Z")
+        assert reviewed["reviewNote"] == "exegesis is wrong"
+        for status, expected in (("rejected", 1), ("accepted", 0), ("unreviewed", 0)):
+            found = (await mcp_session.call_tool(
+                "list_reception_passage_analyses",
+                {"passageCaption": passage_caption, "reviewStatus": status},
+            )).structuredContent
+            assert found["total"] == expected, status
+        cleared = (await mcp_session.call_tool(
+            "update_reception_passage_analysis",
+            {"caption": caption, "properties": {"reviewStatus": None}},
+        )).structuredContent
+        assert cleared["reviewStatus"] == "unreviewed"
+        assert cleared["reviewer"] == "Jane Doe" and cleared["reviewNote"] == "exegesis is wrong"
 
         listed = (await mcp_session.call_tool(
             "list_reception_passage_analyses", {"passageCaption": passage_caption}
