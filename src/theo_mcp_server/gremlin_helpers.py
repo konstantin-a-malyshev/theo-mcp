@@ -1355,6 +1355,7 @@ def list_reception_passage_analyses(
     include_verse_groups: bool = True,
     exclude_verse_captions: list[str] | None = None,
     latest_only: bool = False,
+    with_notion_build_run: bool | None = None,
 ) -> dict[str, Any]:
     """Analyses, newest first, optionally of one passage or run, by analyst or version.
 
@@ -1363,7 +1364,9 @@ def list_reception_passage_analyses(
     off) through a verse group, as in `list_reception_passages`.
     `exclude_verse_captions` drops the analyses of passages that point at one of
     these verses or groups. `latest_only` keeps, of the matching analyses of each
-    passage, the newest.
+    passage, the newest. `with_notion_build_run` keeps the analyses that some
+    notionBuildRun analyzes (True) or that none does (False); with `latest_only`,
+    it filters the newest analyses, so an older one never stands in for them.
 
     `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
     a family of analysts. `with_failures` keeps only the analyses where some
@@ -1441,6 +1444,10 @@ def list_reception_passage_analyses(
                 .by(T.id, Order.asc)
                 .dedup().by(__.out(ANALYSIS_EDGE).id_())
             )
+        if with_notion_build_run is True:
+            t = t.where(__.in_(ANALYSIS_EDGE).has("type", NOTION_RUN_LABEL))
+        elif with_notion_build_run is False:
+            t = t.not_(__.in_(ANALYSIS_EDGE).has("type", NOTION_RUN_LABEL))
         return t
 
     total = int(matches().count().next())

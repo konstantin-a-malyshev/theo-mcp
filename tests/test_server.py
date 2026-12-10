@@ -933,6 +933,9 @@ async def test_notion_build_run_lifecycle(mcp_session):
         assert run["startedAt"] == "2026-12-10T12:00:00Z"
         assert run["meaningsSelected"] == 3
         assert run["notions"] == [old_notion] and run["analysisCount"] == 0
+        mine = {"passageCaption": passage_caption, "latestOnly": True}
+        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": False}))["total"] == 1
+        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": True}))["total"] == 0
 
         await call("create_notion", {"caption": new_notion, "description": "d"})
         updated = await call("update_notion_build_run", {
@@ -950,6 +953,8 @@ async def test_notion_build_run_lifecycle(mcp_session):
         assert updated["notions"] == sorted([new_notion, old_notion])
         assert updated["notionCount"] == 2  # a repeated edge is not added again
         assert updated["analyses"] == [analysis]
+        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": False}))["total"] == 0
+        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": True}))["total"] == 1
 
         notion = await call("get_notion_by_caption", {"caption": new_notion})
         assert [e["caption"] for e in notion["relationships"]["isReferredBy"]] == [run_caption]

@@ -1432,6 +1432,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         includeVerseGroups: bool = True,
         excludeVerseCaptions: list[str] | None = None,
         latestOnly: bool = False,
+        withNotionBuildRun: bool | None = None,
     ) -> dict[str, Any]:
         """
         List reception passage analyses, newest first: `offset` skipped, at most
@@ -1449,6 +1450,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
           one of these verses or verse groups (exact captions), e.g. `["Jn"]` for
           references to the whole Gospel
         - latestOnly — of the matching analyses of each passage, only the newest
+        - withNotionBuildRun — true: only analyses some notionBuildRun analyzes;
+          false: only those no notionBuildRun has gone through yet (with
+          latestOnly, applied to the newest analysis of each passage)
         - runCaption — only the analyses of that receptionPassageAnalysisRun
         - analyst — substring of the analyst, e.g. "human:" or "model=claude-opus-5-5"
         - classificationVersion — exact version, e.g. "0.4"
@@ -1464,7 +1468,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return gremlin_helpers.list_reception_passage_analyses(
                 g, passageCaption, analyst, classificationVersion, offset, limit, withFailures,
                 runCaption, reviewStatus, startVerseCaption, endVerseCaption,
-                includeVerseGroups, excludeVerseCaptions, latestOnly,
+                includeVerseGroups, excludeVerseCaptions, latestOnly, withNotionBuildRun,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
