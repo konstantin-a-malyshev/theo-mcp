@@ -381,6 +381,39 @@ machine-readable schema (YAML) and validate against that.
 Analyses are made by hand or by an agent and no import rebuilds them, so the
 graph backup exports them, `analyzes` edges included.
 
+## `notionBuildRun`
+
+One batch run that puts the meanings of analyses (the lines of their
+`referenceExegesis`) into notions, normally made by theo-research's `build_notions.py`.
+
+```
+notionBuildRun -refersTo-> notion
+notionBuildRun -analyzes-> receptionPassageAnalysis
+```
+
+The edges the graph already has: `refersTo` a notion the run made or gave more
+meanings (how many of each: `notionsCreated`, `notionsExtended`); `analyzes` an
+analysis whose meanings the run put into notions. Read from the other end they are
+`isReferredBy` and `isAnalyzedBy`. An analysis's own passage stays the one it
+`analyzes` itself. Not `contains`: that edge makes a notion part of a notion group,
+and the notion trees read it. One edge per run, label and target. Deleting a run keeps its notions and analyses. Tools:
+`create_` / `get_..._by_caption` / `update_` / `delete_..._by_caption`
+`notion_build_run` and `list_notion_build_runs`.
+
+| Property | Meaning |
+|---|---|
+| `caption` | given by the caller, else `Notion build run <startedAt>`; unique |
+| `startedAt`, `finishedAt` | ISO 8601, stored in UTC to the second |
+| `runStatus` | `running`, `completed` or `interrupted` |
+| `analyst` | what the run was made with, format as in the analyses |
+| `selectionCriteria` | free text: which meanings were taken (a verse, a range) |
+| `meaningsSelected` | the meanings the criteria gave that were not placed yet |
+| `meaningsPlaced`, `meaningsWithdrawn` | placed into notions; taken out of them because their passage was analyzed again |
+| `notionsCreated`, `notionsExtended` | of the notions it refers to: made by the run, and existing ones given more meanings |
+| `callsMade` | model calls |
+| `durationSeconds`, `costUsd`, `tokens…` | of the whole run |
+| `comments`, `problems` | free text |
+
 ## `receptionPassageAnalysisRun`
 
 One batch run of analyses, normally made by theo-research's `run_analysis.py`.

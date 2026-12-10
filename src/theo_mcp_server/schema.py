@@ -20,6 +20,8 @@ LABELS_CANON: dict[str, str] = {
     "receptionPassageAnalysis": "receptionPassageAnalysis",
     "receptionpassageanalysisrun": "receptionPassageAnalysisRun",
     "receptionPassageAnalysisRun": "receptionPassageAnalysisRun",
+    "notionbuildrun": "notionBuildRun",
+    "notionBuildRun": "notionBuildRun",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -206,6 +208,36 @@ RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
     "problems",                # what went wrong
 }
 
+# One batch run that turns the meanings of analyses (their `referenceExegesis`) into
+# notions, made by theo-research's `build_notions.py`, with the edges the graph has:
+# `notionBuildRun -refersTo-> notion` (made by the run, or given more meanings by it)
+# and `notionBuildRun -analyzes-> receptionPassageAnalysis` (an analysis whose
+# meanings the run placed). Not `contains`: that edge makes a notion part of a
+# notion group, and the notion trees read it.
+NOTION_BUILD_RUN_PROPS: set[str] = {
+    "caption",
+    "startedAt",
+    "finishedAt",
+    "runStatus",               # one of RUN_STATUSES
+    "analyst",                 # as in the analyses
+    "selectionCriteria",       # which meanings the run took (a verse, a range), free text
+    "meaningsSelected",        # meanings the criteria gave that were not placed yet
+    "meaningsPlaced",          # put into a notion by the run
+    "meaningsWithdrawn",       # taken out of their notions: their passage was analyzed again
+    "notionsCreated",          # of the notions it refers to, those the run made
+    "notionsExtended",         # and those that existed and got more meanings
+    "callsMade",               # model calls
+    "durationSeconds",         # wall clock of the whole run
+    "costUsd",
+    "tokensInput",
+    "tokensCacheWrite5m",
+    "tokensCacheWrite1h",
+    "tokensCacheRead",
+    "tokensOutput",
+    "comments",                # remarks made in the course of the run
+    "problems",                # what went wrong
+}
+
 # `receptionPassageAnalysisRun -failedOn-> receptionPassage`: the run tried the
 # passage and got no analysis that could be stored. The run says by whom and under
 # which classification version; the edge carries these two properties.
@@ -233,6 +265,7 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "receptionPassage": RECEPTION_PASSAGE_PROPS,
     "receptionPassageAnalysis": RECEPTION_PASSAGE_ANALYSIS_PROPS,
     "receptionPassageAnalysisRun": RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS,
+    "notionBuildRun": NOTION_BUILD_RUN_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
@@ -247,6 +280,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionPassage": {"caption"},
     "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
     "receptionPassageAnalysisRun": {"caption", "startedAt"},
+    "notionBuildRun": {"caption", "startedAt"},
 }
 
 # The logical levels of a biblIndex locus, in the order `locusStart` joins them.

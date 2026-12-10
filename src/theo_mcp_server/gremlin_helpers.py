@@ -779,6 +779,38 @@ def _range_verse_ids(
     )
 
 
+def _resolve_verse_range(
+    g: GraphTraversalSource, start_caption: str, end_caption: str | None
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """(start, end, summary) of the range from `start_caption` to `end_caption`
+    (omitted: the single verse), checked against canonical order and MAX_VERSE_RANGE."""
+    start = _locate_verse(g, start_caption)
+    end = (
+        start
+        if not end_caption or end_caption == start_caption
+        else _locate_verse(g, end_caption)
+    )
+    if end["importIndex"] < start["importIndex"]:
+        raise ValueError(
+            f"Empty verse range: {end['caption']} precedes {start['caption']} "
+            "in canonical order"
+        )
+    verse_count = end["importIndex"] - start["importIndex"] + 1
+    if verse_count > MAX_VERSE_RANGE:
+        raise ValueError(
+            f"Verse range too wide: {verse_count} verses from {start['caption']} to "
+            f"{end['caption']}, at most {MAX_VERSE_RANGE} are allowed. Query it in parts."
+        )
+    summary = {
+        "startCaption": start["caption"],
+        "endCaption": end["caption"],
+        "startImportIndex": start["importIndex"],
+        "endImportIndex": end["importIndex"],
+        "verseCount": verse_count,
+    }
+    return start, end, summary
+
+
 def _verse_range_targets(
     g: GraphTraversalSource,
     start: dict[str, Any],
@@ -963,30 +995,7 @@ def list_reception_passages(
 
     verse_range: dict[str, Any] | None = None
     if start_verse_caption:
-        start = _locate_verse(g, start_verse_caption)
-        end = (
-            start
-            if not end_verse_caption or end_verse_caption == start_verse_caption
-            else _locate_verse(g, end_verse_caption)
-        )
-        if end["importIndex"] < start["importIndex"]:
-            raise ValueError(
-                f"Empty verse range: {end['caption']} precedes {start['caption']} "
-                "in canonical order"
-            )
-        verse_count = end["importIndex"] - start["importIndex"] + 1
-        if verse_count > MAX_VERSE_RANGE:
-            raise ValueError(
-                f"Verse range too wide: {verse_count} verses from {start['caption']} to "
-                f"{end['caption']}, at most {MAX_VERSE_RANGE} are allowed. Query it in parts."
-            )
-        verse_range = {
-            "startCaption": start["caption"],
-            "endCaption": end["caption"],
-            "startImportIndex": start["importIndex"],
-            "endImportIndex": end["importIndex"],
-            "verseCount": verse_count,
-        }
+        start, end, verse_range = _resolve_verse_range(g, start_verse_caption, end_verse_caption)
 
     excluded_ids = _excluded_target_ids(g, exclude_verse_captions or [])
 
@@ -1341,8 +1350,20 @@ def list_reception_passage_analyses(
     with_failures: bool | None = None,
     run_caption: str | None = None,
     review_status: str | None = None,
+    start_verse_caption: str | None = None,
+    end_verse_caption: str | None = None,
+    include_verse_groups: bool = True,
+    exclude_verse_captions: list[str] | None = None,
+    latest_only: bool = False,
 ) -> dict[str, Any]:
     """Analyses, newest first, optionally of one passage or run, by analyst or version.
+
+    `start_verse_caption` / `end_verse_caption` keep the analyses of passages that
+    refer to a verse of the range, directly or (unless `include_verse_groups` is
+    off) through a verse group, as in `list_reception_passages`.
+    `exclude_verse_captions` drops the analyses of passages that point at one of
+    these verses or groups. `latest_only` keeps, of the matching analyses of each
+    passage, the newest.
 
     `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
     a family of analysts. `with_failures` keeps only the analyses where some
@@ -1365,6 +1386,24 @@ def list_reception_passage_analyses(
         if passage_caption else None
     )
     run_id = get_unique_vertex_id_by_caption(g, run_caption, RUN_LABEL) if run_caption else None
+    if end_verse_caption and not start_verse_caption:
+        raise ValueError("endVerseCaption needs startVerseCaption")
+    verse_range = None
+    if start_verse_caption:
+        start, end, verse_range = _resolve_verse_range(g, start_verse_caption, end_verse_caption)
+    excluded_ids = _excluded_target_ids(g, exclude_verse_captions or [])
+
+    def range_passages() -> Any:
+        t = _verse_range_targets(g, start, end, include_verse_groups)
+        if excluded_ids:
+            t = t.hasId(P.without(excluded_ids))
+        return t.in_("refersTo").has("type", "receptionPassage").dedup()
+
+    # with a run or a passage as well, the range is a filter on their analyses
+    range_passage_ids = (
+        range_passages().id_().toList()
+        if verse_range is not None and (run_id is not None or passage_id is not None) else None
+    )
 
     def matches() -> Any:
         if run_id is not None:
@@ -1373,8 +1412,14 @@ def list_reception_passage_analyses(
                 t = t.where(__.out(ANALYSIS_EDGE).hasId(passage_id))
         elif passage_id is not None:
             t = g.V(passage_id).in_(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL)
+        elif verse_range is not None:
+            t = range_passages().in_(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL)
         else:
             t = g.V().has("type", ANALYSIS_LABEL)
+        if range_passage_ids is not None:
+            t = t.where(__.out(ANALYSIS_EDGE).hasId(P.within(range_passage_ids or [-1])))
+        if excluded_ids:
+            t = t.not_(__.out(ANALYSIS_EDGE).out("refersTo").hasId(P.within(excluded_ids)))
         if classification_version:
             t = t.has("classificationVersion", classification_version.strip())
         if analyst:
@@ -1388,6 +1433,14 @@ def list_reception_passage_analyses(
             t = t.or_(__.hasNot("reviewStatus"), __.has("reviewStatus", "unreviewed"))
         elif review is not None:
             t = t.has("reviewStatus", review)
+        if latest_only:
+            # newest first, then the first of each passage
+            t = (
+                t.order()
+                .by(__.coalesce(__.values("analyzedAt"), __.constant("")), Order.desc)
+                .by(T.id, Order.asc)
+                .dedup().by(__.out(ANALYSIS_EDGE).id_())
+            )
         return t
 
     total = int(matches().count().next())
@@ -1416,7 +1469,10 @@ def list_reception_passage_analyses(
         analysis = shape_reception_passage_analysis(flatten_value_map(row["properties"]))
         analysis["receptionPassage"] = row["receptionPassage"]
         analyses.append(analysis)
-    return {"total": total, "offset": offset, "limit": limit, "analyses": analyses}
+    out = {"total": total, "offset": offset, "limit": limit, "analyses": analyses}
+    if verse_range is not None:
+        out["range"] = verse_range
+    return out
 
 
 # --- reception passage analysis runs ------------------------------------------
@@ -1612,6 +1668,178 @@ def update_reception_passage_analysis_run(
         create_edge(g, RUN_EDGE, id, analysis_id)
     _add_failed_on(g, id, failed)
     return read_reception_passage_analysis_run(g, id)
+
+
+# --- notion build runs ----------------------------------------------------------
+
+NOTION_RUN_LABEL = "notionBuildRun"
+# edge -> (the type of vertex it goes to, its list and its count in a read run)
+NOTION_RUN_EDGES: dict[str, tuple[str, str, str]] = {
+    "refersTo": ("notion", "notions", "notionCount"),
+    ANALYSIS_EDGE: (ANALYSIS_LABEL, "analyses", "analysisCount"),
+}
+NOTION_RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[NOTION_RUN_LABEL] - {"caption", "startedAt"}))
+_NOTION_RUN_COUNTS = (
+    "meaningsSelected", "meaningsPlaced", "meaningsWithdrawn", "callsMade",
+    "notionsCreated", "notionsExtended", *rc.TOKEN_FIELDS,
+)
+
+
+def _normalize_notion_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
+    """The properties of a notion build run -> stored values; None or "" clears one."""
+    unknown = set(properties) - set(NOTION_RUN_EXTRA_PROPS)
+    if unknown:
+        raise ValueError(
+            f"Unknown run properties: {sorted(unknown)}. Allowed: {list(NOTION_RUN_EXTRA_PROPS)}"
+        )
+    out: dict[str, Any] = {}
+    for key, raw in properties.items():
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            out[key] = None
+        elif key in _NOTION_RUN_COUNTS:
+            out[key] = rc.normalize_token_count(raw, key)
+        elif key == "durationSeconds":
+            out[key] = rc.normalize_duration_seconds(raw)
+        elif key == "costUsd":
+            out[key] = rc.normalize_cost_usd(raw)
+        elif key == "finishedAt":
+            out[key] = rc.normalize_analyzed_at(raw, key)
+        elif key == "analyst":
+            out[key] = rc.normalize_analyst(raw)
+        elif key == "runStatus":
+            if raw not in RUN_STATUSES:
+                raise ValueError(f"Invalid runStatus {raw!r}. Must be one of: {list(RUN_STATUSES)}")
+            out[key] = raw
+        else:
+            out[key] = str(raw).strip()
+    return out
+
+
+def _resolve_notion_run_links(
+    g: GraphTraversalSource, links: dict[str, list[str] | None]
+) -> list[tuple[str, int]]:
+    """[(edge, target id)] for the captions of each edge, all found before anything is written."""
+    out = []
+    for edge, captions in links.items():
+        if edge not in NOTION_RUN_EDGES:
+            raise ValueError(f"Unknown edge of a notion build run: {edge}")
+        for caption in dict.fromkeys(captions or []):
+            out.append((edge, get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_EDGES[edge][0])))
+    return out
+
+
+def _add_notion_run_links(g: GraphTraversalSource, run_id: int, links: list[tuple[str, int]]) -> None:
+    """One edge per run, edge label and target: a repeated one is left as it is."""
+    for edge, target_id in links:
+        # count, not hasNext: an Edge object would not deserialize (DataType.custom)
+        if not g.V(run_id).outE(edge).where(__.inV().hasId(target_id)).count().next():
+            create_edge(g, edge, run_id, target_id)
+
+
+def read_notion_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """A run with `notions` (it refers to) and `analyses` (it analyzes), sorted captions,
+    and `notionCount` / `analysisCount`."""
+    run = get_vertex_by_id(g, id)
+    for edge, (label, key, count) in NOTION_RUN_EDGES.items():
+        captions = (
+            g.V(id).out(edge).has("type", label)
+            .coalesce(__.values("caption"), __.constant("")).toList()
+        )
+        run[key] = sorted(captions)
+        run[count] = len(captions)
+    return run
+
+
+def create_notion_build_run(
+    g: GraphTraversalSource,
+    caption: str | None = None,
+    started_at: str | None = None,
+    properties: dict[str, Any] | None = None,
+    links: dict[str, list[str] | None] | None = None,
+) -> dict[str, Any]:
+    """Create a notion build run, optionally linked to notions and analyses that exist."""
+    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    extras = _normalize_notion_run_extras(properties or {})
+    resolved = _resolve_notion_run_links(g, links or {})
+    caption = (caption or "").strip() or f"Notion build run {moment}"
+    if is_vertex_existing_by_caption(g, caption, NOTION_RUN_LABEL):
+        raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={caption}")
+    props = {"caption": caption, "startedAt": moment}
+    props.update({k: v for k, v in extras.items() if v is not None})
+
+    new_id = int(create_vertex(g, NOTION_RUN_LABEL, props)["created"]["internal_id"])
+    _add_notion_run_links(g, new_id, resolved)
+    return read_notion_build_run(g, new_id)
+
+
+def update_notion_build_run(
+    g: GraphTraversalSource,
+    caption: str,
+    properties: dict[str, Any] | None = None,
+    new_caption: str | None = None,
+    started_at: str | None = None,
+    add_links: dict[str, list[str] | None] | None = None,
+) -> dict[str, Any]:
+    """Change some properties of a notion build run (None or "" clears one) and add links."""
+    id = get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_LABEL)
+    changes = _normalize_notion_run_extras(properties or {})
+    if started_at:
+        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+    renamed = (new_caption or "").strip()
+    if renamed and renamed != caption:
+        if is_vertex_existing_by_caption(g, renamed, NOTION_RUN_LABEL):
+            raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={renamed}")
+        changes["caption"] = renamed
+    resolved = _resolve_notion_run_links(g, add_links or {})
+    if not changes and not resolved:
+        raise ValueError("Nothing to update")
+
+    sets = validate_and_fix_properties(
+        NOTION_RUN_LABEL, {k: v for k, v in changes.items() if v is not None}, require_required=False
+    )
+    if sets:
+        t = g.V(id)
+        for k, v in sets.items():
+            t = t.property(k, v)
+        t.iterate()
+    drops = [k for k, v in changes.items() if v is None]
+    if drops:
+        g.V(id).properties(*drops).drop().iterate()
+    _add_notion_run_links(g, id, resolved)
+    return read_notion_build_run(g, id)
+
+
+def list_notion_build_runs(
+    g: GraphTraversalSource, offset: int = 0, limit: int = 50
+) -> dict[str, Any]:
+    """Notion build runs, newest first, each with the counts of its edges."""
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    total = int(g.V().has("type", NOTION_RUN_LABEL).count().next())
+    rows = (
+        g.V().has("type", NOTION_RUN_LABEL)
+        .order()
+        .by(__.coalesce(__.values("startedAt"), __.constant("")), Order.desc)
+        .by(T.id, Order.asc)
+        .range_(offset, offset + limit)
+        .project("properties", "notionCount", "analysisCount")
+        .by(__.valueMap(True))
+        .by(__.out("refersTo").has("type", "notion").count())
+        .by(__.out(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL).count())
+        .toList()
+    )
+    runs = [
+        {
+            **flatten_value_map(row["properties"]),
+            "notionCount": int(row["notionCount"]),
+            "analysisCount": int(row["analysisCount"]),
+        }
+        for row in rows
+    ]
+    return {"total": total, "offset": offset, "limit": limit, "runs": runs}
 
 
 def list_reception_passage_analysis_runs(
