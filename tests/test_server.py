@@ -91,6 +91,27 @@ async def test_create_notion(mcp_session):
     assert result.structuredContent["deleted"] is True
 
 @pytest.mark.anyio
+async def test_notion_description(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    caption = f"test_notion_description_{timestamp}"
+    try:
+        created = await mcp_session.call_tool("create_notion", {"caption": caption, "description": "first"})
+        assert not created.isError
+        notion = await mcp_session.call_tool("get_notion_by_caption", {"caption": caption})
+        assert notion.structuredContent["description"] == "first"
+
+        updated = await mcp_session.call_tool("update_notion", {"caption": caption, "properties": {"description": "second"}})
+        assert updated.structuredContent["description"] == "second"
+
+        renamed = await mcp_session.call_tool("update_notion", {"caption": caption, "properties": {"caption": "x"}})
+        assert renamed.isError
+        unknown = await mcp_session.call_tool("update_notion", {"caption": caption, "properties": {"bogus": "x"}})
+        assert unknown.isError
+    finally:
+        deleted = await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+        assert deleted.structuredContent["deleted"] is True
+
+@pytest.mark.anyio
 async def test_get_notion_group_by_caption(mcp_session):
     result = await mcp_session.call_tool("get_notion_group_by_caption", {"caption": "John"})
     dict = result.structuredContent

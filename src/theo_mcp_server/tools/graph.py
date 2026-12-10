@@ -41,9 +41,13 @@ from theo_mcp_server import gremlin_helpers
 def register_graph_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
-    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
         """
             Create a notion vertex.
+
+            `description` is optional: what the notion claims, and where it ends (what it includes
+            and what it does not), so that one can decide whether a new thought belongs to it.
+            Change it later with `update_notion`.
 
             The following relationships can be specified in the `relationships` parameter:
             - isSupportedBy
@@ -55,14 +59,35 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - contains
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
+            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, persons, or receptionPassageAnalyses
+            (e.g. `isSupportedBy` / `isChallengedBy` an analysis whose passage holds or rejects the notion, `isReferredBy` one that only reports it).
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
             edges_in = reverse_backward_relationship_keys(edges_in)
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
-            return create_vertex_and_connect_by_captions(g, "notion", {"caption": caption}, edges_out, edges_in)
+            props: dict[str, Any] = {"caption": caption}
+            if description is not None:
+                props["description"] = description
+            return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_notion(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+        """
+            Update a notion, found by caption.
+
+            Only the properties that are passed are changed: `description` (what the notion claims
+            and where it ends) and `quotation`. Use `change_caption` to rename a notion, and the
+            relationship tools to change its edges.
+        """
+        try:
+            if "caption" in properties:
+                raise ValueError("Use change_caption to rename a notion")
+            g = get_g(ctx)
+            return update_vertex_properties_by_caption(g, "notion", caption, properties)
         except Exception:
             raise ToolError(traceback.format_exc())
 
