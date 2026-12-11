@@ -163,19 +163,44 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def list_interpretations(ctx: Context[ServerSession, AppContext], searchText: str, limit: int = 100) -> list[dict[str, Any]]:
-        """Search interpretations by caption substring (case-sensitive); a verse caption
-        followed by a colon, e.g. `Jn 1:23:`, gives that verse's interpretations."""
+    def list_interpretations(
+        ctx: Context[ServerSession, AppContext],
+        searchText: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        withNotionBuildRun: bool | None = None,
+        startVerseCaption: str | None = None,
+        endVerseCaption: str | None = None,
+        includeVerseGroups: bool = True,
+    ) -> list[dict[str, Any]]:
+        """
+        List interpretations in the order of the verses they interpret, each with its
+        `description` and `verses` (the captions of the verses or groups it refers to).
+
+        - searchText — caption substring (case-sensitive); a verse caption followed by a
+          colon, e.g. `Jn 1:23:`, gives that verse's interpretations
+        - withNotionBuildRun — false: only those no notionBuildRun has analyzed yet (not
+          taken into the notions); true: only those some run has
+        - startVerseCaption / endVerseCaption — only those of a verse of the range (at most
+          1000 verses), directly or, unless includeVerseGroups is false, through a verse group
+        - offset, limit — the page of the result
+        """
         try:
             g = get_g(ctx)
-            return search_vertices(g, ["interpretation"], searchText, limit)
+            return gremlin_helpers.list_interpretations(
+                g, searchText, limit, offset, withNotionBuildRun,
+                startVerseCaption, endVerseCaption, includeVerseGroups,
+            )
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_notion_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    def create_notion_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None, description: str | None = None) -> dict[str, Any]:
         """
             Create a notion group vertex.
+
+            `description` is optional: what the group gathers, e.g. the question its notions answer.
+            Change it later with `update_notion_group`.
 
             The following relationships can be specified in the `relationships` parameter:
             - isSupportedBy
@@ -194,7 +219,84 @@ def register_graph_tools(mcp: FastMCP) -> None:
             edges_in = reverse_backward_relationship_keys(edges_in)
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
-            return create_vertex_and_connect_by_captions(g, "notionGroup", {"caption": caption}, edges_out, edges_in)
+            props: dict[str, Any] = {"caption": caption}
+            if description is not None:
+                props["description"] = description
+            return create_vertex_and_connect_by_captions(g, "notionGroup", props, edges_out, edges_in)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_notion_group(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+        """
+            Update a notion group, found by caption: only `description` can be passed.
+            Use `change_caption` to rename it, and the relationship tools to change its edges.
+        """
+        try:
+            if "caption" in properties:
+                raise ValueError("Use change_caption to rename a notion group")
+            g = get_g(ctx)
+            return update_vertex_properties_by_caption(g, "notionGroup", caption, properties)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def list_notions(
+        ctx: Context[ServerSession, AppContext],
+        createdByRun: bool | None = None,
+        includeDescription: bool = False,
+        includeGroup: bool = False,
+        includeCounts: bool = False,
+        includeRuns: bool = False,
+        searchText: str | None = None,
+        offset: int = 0,
+        limit: int = 5000,
+    ) -> dict[str, Any]:
+        """
+        List notions ordered by caption: the whole catalog in one call.
+
+        - createdByRun — true: only the notions a notionBuildRun created (the machine-made
+          ones, which a script may change); false: only the others, made by hand
+        - includeDescription — add `description`
+        - includeGroup — add `groups`, the captions of the notion groups containing it
+        - includeCounts — add `supportingCount` / `challengingCount`, the interpretations
+          it isSupportedBy / isChallengedBy
+        - includeRuns — add `runs`: caption of each notionBuildRun referring to it, and the role
+        - searchText — caption substring (case-sensitive)
+        - offset, limit — the page; `total` counts all matches
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.list_notions(
+                g, createdByRun, includeDescription, includeGroup, includeCounts,
+                includeRuns, searchText, offset, limit,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def merge_vertices(
+        ctx: Context[ServerSession, AppContext],
+        type: str,
+        targetCaption: str,
+        sourceCaptions: list[str],
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Merge notions, interpretations or notion groups (`type`) into one: every edge of
+        each source, incoming and outgoing, with its properties, moves to the target, and
+        the sources are DELETED. This cannot be undone.
+
+        Skipped (listed in `edgesSkipped` with the reason): an edge the target already
+        has, an edge between the merged vertices, and a second notion group for a notion
+        or group (the target stays in its own).
+
+        `description`, if given, replaces the target's. Use `change_caption` to rename it.
+        A call that failed half-way can be repeated: sources are deleted last.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.merge_vertices(g, type, targetCaption, sourceCaptions, description)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -637,6 +739,42 @@ def register_graph_tools(mcp: FastMCP) -> None:
                     "caption": target.get("caption"),
                 },
             }
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_relationships(
+        ctx: Context[ServerSession, AppContext],
+        relationships: list[dict[str, str]]) -> list[dict[str, Any]]:
+        """Delete multiple relationships. Each should be a dict with keys: relationship,
+        sourceCaption, targetCaption, as in `create_relationships`. All edges of that type
+        between the two are deleted. Every caption is checked before anything is deleted."""
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.delete_relationships(g, relationships)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def move_relationships(
+        ctx: Context[ServerSession, AppContext],
+        sourceCaption: str,
+        targetCaption: str,
+        relationships: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        """
+        Move relationships from one vertex to another, keeping their properties: e.g. give
+        some of a notion's interpretations to a notion split off it.
+
+        Each item of `relationships` is `{relationship, otherCaption}`, the relationship
+        named as `get_..._by_caption` shows it on the source vertex: `isSupportedBy`,
+        `isChallengedBy`, `refersTo`, `contains` (outgoing), or `supports`, `isReferredBy`,
+        `isContainedIn`, `isAnalyzedBy` (incoming). An edge the target already has is only
+        removed from the source.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.move_relationships(g, sourceCaption, targetCaption, relationships)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1790,6 +1928,128 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.INTERPRETATION_RUN_LABEL)
+            return delete_vertex_by_id(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def create_notion_build_run(
+        ctx: Context[ServerSession, AppContext],
+        caption: str | None = None,
+        startedAt: str | None = None,
+        properties: dict[str, Any] | None = None,
+        notions: list[dict[str, str]] | None = None,
+        notionGroups: list[dict[str, str]] | None = None,
+        interpretationCaptions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Create a notionBuildRun: one batch run that builds notions out of interpretations,
+        as theo-research's build_notions.py does.
+
+        - caption — default "Notion build run <startedAt>"; must be new
+        - startedAt — ISO 8601 with a time zone; default: now
+        - notions — what the run did to notions, a list of {caption, role}, role one of:
+          created, linked (given more interpretations), rewritten, mergedInto (others were
+          merged into it), split (made from a notion the run split), moved (to another
+          group): run -`refersTo`{role}-> notion. One notion may have several roles. A
+          notion counts as machine-made (`list_notions` createdByRun) through its
+          `created` edge, so every notion a run makes needs one
+        - notionGroups — {caption, role}, role: created or rewritten
+        - interpretationCaptions — the interpretations the run took, those that rest on no
+          notion too: run -`analyzes`-> interpretation
+        - properties, all optional:
+          - runStatus — running, completed or interrupted
+          - mode — initial, incremental or revision
+          - finishedAt, analyst, selectionCriteria
+          - interpretationsSelected, interpretationsLinked, interpretationsWithoutNotion
+          - notionsCreated, notionsLinked, notionsMerged, notionsSplit, notionsRewritten,
+            notionsDeleted, groupsCreated, groupsDeleted, callsMade
+          - durationSeconds, costUsd, tokensInput, tokensCacheWrite5m,
+            tokensCacheWrite1h, tokensCacheRead, tokensOutput
+          - comments, problems
+          - changes — a JSON object recording what happened to vertices that no longer
+            exist, e.g. {"merged": [{"into": caption, "from": [captions]}], "deleted": [...]}
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.create_notion_build_run(
+                g, caption, startedAt, properties, notions, notionGroups, interpretationCaptions,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_notion_build_run_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Get a notion build run by caption, with its `notions` and `notionGroups` (caption
+        and role), the `interpretations` it analyzed, and their counts. Read from a notion,
+        the run is among `isReferredBy`; from an interpretation, `isAnalyzedBy`.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.NOTION_RUN_LABEL)
+            return gremlin_helpers.read_notion_build_run(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_notion_build_run(
+        ctx: Context[ServerSession, AppContext],
+        caption: str,
+        properties: dict[str, Any] | None = None,
+        newCaption: str | None = None,
+        startedAt: str | None = None,
+        addNotions: list[dict[str, str]] | None = None,
+        addNotionGroups: list[dict[str, str]] | None = None,
+        addInterpretationCaptions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Change a notion build run, found by caption. Only what is passed changes; a null or
+        empty value in `properties` clears it. The properties, and the form of `addNotions`
+        / `addNotionGroups`, are those of `create_notion_build_run`; a text is replaced,
+        not appended to. An edge already there (same target and role) is kept as it is.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.update_notion_build_run(
+                g, caption, properties, newCaption, startedAt,
+                addNotions, addNotionGroups, addInterpretationCaptions,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def list_notion_build_runs(
+        ctx: Context[ServerSession, AppContext],
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """
+        List notion build runs, newest first, each with `notionCount`, `notionGroupCount`
+        and `interpretationCount`; `total` counts all runs.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.list_notion_build_runs(g, offset, limit)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_notion_build_run_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Delete a notion build run by caption. Its notions, groups and interpretations stay,
+        but those it created no longer count as machine-made (`list_notions` createdByRun),
+        and its interpretations count as not yet taken.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.NOTION_RUN_LABEL)
             return delete_vertex_by_id(g, id)
         except Exception:
             raise ToolError(traceback.format_exc())

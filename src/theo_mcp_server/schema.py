@@ -23,6 +23,8 @@ LABELS_CANON: dict[str, str] = {
     "receptionPassageAnalysisRun": "receptionPassageAnalysisRun",
     "interpretationbuildrun": "interpretationBuildRun",
     "interpretationBuildRun": "interpretationBuildRun",
+    "notionbuildrun": "notionBuildRun",
+    "notionBuildRun": "notionBuildRun",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -252,6 +254,53 @@ INTERPRETATION_BUILD_RUN_PROPS: set[str] = {
     "problems",                # what went wrong
 }
 
+# One batch run that builds notions out of interpretations (theo-research's
+# `build_notions.py`), kept so that the graph holds the history of the notions.
+# Its edges: `notionBuildRun -refersTo-> notion / notionGroup`, the edge carrying
+# `role` (what the run did to it), and `notionBuildRun -analyzes-> interpretation`
+# (taken by the run, those that rest on no notion too). A notion is the script's to
+# change when some run `-refersTo{role: created}->` it; the hand-made ones have no
+# such edge. `changes`: what the run did to vertices that no longer exist (merged,
+# deleted, renamed), as a JSON object, since no edge can point at them.
+NOTION_BUILD_RUN_PROPS: set[str] = {
+    "caption",
+    "startedAt",
+    "finishedAt",
+    "runStatus",               # one of RUN_STATUSES
+    "analyst",                 # as in the analyses
+    "mode",                    # one of NOTION_BUILD_RUN_MODES
+    "selectionCriteria",       # which interpretations the run took, free text
+    "interpretationsSelected",
+    "interpretationsLinked",        # linked to at least one notion
+    "interpretationsWithoutNotion", # rest on no idea
+    "notionsCreated",
+    "notionsLinked",           # existing notions given more interpretations
+    "notionsMerged",           # merged into others, and so gone
+    "notionsSplit",
+    "notionsRewritten",
+    "notionsDeleted",
+    "groupsCreated",
+    "groupsDeleted",
+    "callsMade",
+    "durationSeconds",
+    "costUsd",
+    "tokensInput",
+    "tokensCacheWrite5m",
+    "tokensCacheWrite1h",
+    "tokensCacheRead",
+    "tokensOutput",
+    "comments",
+    "problems",
+    "changes",
+}
+NOTION_BUILD_RUN_MODES: tuple[str, ...] = ("initial", "incremental", "revision")
+
+# `role` of a `notionBuildRun -refersTo->` edge, by the type it points at.
+NOTION_BUILD_RUN_ROLES: dict[str, tuple[str, ...]] = {
+    "notion": ("created", "linked", "rewritten", "mergedInto", "split", "moved"),
+    "notionGroup": ("created", "rewritten"),
+}
+
 # `receptionPassageAnalysisRun -failedOn-> receptionPassage`: the run tried the
 # passage and got no analysis that could be stored. The run says by whom and under
 # which classification version; the edge carries these two properties.
@@ -274,13 +323,14 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "scholarlyWork": {"caption"},
     "verse": {"chapter", "RST", "bookShort", "book", "caption", "importIndex", "verse"},
     "quotation": {"caption", "text", "book", "position", "status", "importIndex"},
-    "notionGroup": {"caption"},
+    "notionGroup": {"caption", "description"},
     "verseGroup": {"caption"},
     "receptionWork": RECEPTION_WORK_PROPS,
     "receptionPassage": RECEPTION_PASSAGE_PROPS,
     "receptionPassageAnalysis": RECEPTION_PASSAGE_ANALYSIS_PROPS,
     "receptionPassageAnalysisRun": RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS,
     "interpretationBuildRun": INTERPRETATION_BUILD_RUN_PROPS,
+    "notionBuildRun": NOTION_BUILD_RUN_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
@@ -297,6 +347,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
     "receptionPassageAnalysisRun": {"caption", "startedAt"},
     "interpretationBuildRun": {"caption", "startedAt"},
+    "notionBuildRun": {"caption", "startedAt"},
 }
 
 # The logical levels of a biblIndex locus, in the order `locusStart` joins them.

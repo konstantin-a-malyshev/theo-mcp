@@ -34,6 +34,13 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
         "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
         "tokensOutput",
     ),
+    "notionBuildRun": (
+        "interpretationsSelected", "interpretationsLinked", "interpretationsWithoutNotion",
+        "notionsCreated", "notionsLinked", "notionsMerged", "notionsSplit", "notionsRewritten",
+        "notionsDeleted", "groupsCreated", "groupsDeleted", "callsMade",
+        "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
+        "tokensOutput",
+    ),
 }
 
 # Properties stored as floating-point numbers, per label.
@@ -41,6 +48,7 @@ FLOAT_PROPS: dict[str, tuple[str, ...]] = {
     "receptionPassageAnalysis": ("durationSeconds", "costUsd"),
     "receptionPassageAnalysisRun": ("durationSeconds", "costUsd"),
     "interpretationBuildRun": ("durationSeconds", "costUsd"),
+    "notionBuildRun": ("durationSeconds", "costUsd"),
 }
 
 # Properties stored as booleans, per label.

@@ -1574,3 +1574,218 @@ async def test_person_lifecycle(mcp_session):
         await mcp_session.call_tool("delete_reception_work_by_caption", {"caption": work_caption})
         deleted = await mcp_session.call_tool("delete_person_by_caption", {"caption": person_caption})
         assert deleted.structuredContent["deleted"] is True
+
+
+@pytest.mark.anyio
+async def test_merge_vertices(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    group_a, group_b = f"test_merge_GA_{ts}", f"test_merge_GB_{ts}"
+    a, b = f"test_merge_A_{ts}", f"test_merge_B_{ts}"
+    i1, i2 = f"test_merge_I1_{ts}", f"test_merge_I2_{ts}"
+    run = f"test_merge_RUN_{ts}"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    def captions(vertex, relationship):
+        return sorted(e["caption"] for e in vertex["relationships"].get(relationship, []))
+
+    try:
+        for caption in (i1, i2):
+            await call("create_interpretation", {"caption": caption})
+        await call("create_notion", {"caption": a, "relationships": {"isSupportedBy": [i1]}})
+        await call("create_notion", {"caption": b, "relationships": {
+            "isSupportedBy": [i1], "isChallengedBy": [i2], "refersTo": [a]}})
+        await call("create_notion_group", {"caption": group_a, "description": "first",
+                                           "relationships": {"contains": [a]}})
+        await call("create_notion_group", {"caption": group_b, "relationships": {"contains": [b]}})
+        await call("update_notion_group", {"caption": group_b, "properties": {"description": "second"}})
+        assert (await call("get_notion_group_by_caption", {"caption": group_b}))["description"] == "second"
+        await call("create_notion_build_run", {"caption": run, "notions": [
+            {"caption": a, "role": "linked"}, {"caption": b, "role": "created"}]})
+
+        for refused in (
+            {"type": "notion", "targetCaption": a, "sourceCaptions": [a]},
+            {"type": "notion", "targetCaption": a, "sourceCaptions": [i1]},
+            {"type": "verse", "targetCaption": "Jn 1:1", "sourceCaptions": ["Jn 1:2"]},
+        ):
+            assert (await mcp_session.call_tool("merge_vertices", refused)).isError
+
+        merged = await call("merge_vertices", {
+            "type": "notion", "targetCaption": a, "sourceCaptions": [b], "description": "both"})
+        assert sorted(e["reason"] for e in merged["edgesSkipped"]) == [
+            "between the merged vertices", "the target has it", "the target is in a group already"]
+        assert len(merged["edgesMoved"]) == 2  # isChallengedBy i2, the run's `created`
+
+        kept = await call("get_notion_by_caption", {"caption": a})
+        assert kept["description"] == "both"
+        assert captions(kept, "isSupportedBy") == [i1]
+        assert captions(kept, "isChallengedBy") == [i2]
+        assert captions(kept, "isContainedIn") == [group_a]
+        assert (await mcp_session.call_tool("get_notion_by_caption", {"caption": b})).isError
+        # the role of the run's edge came along
+        read = await call("get_notion_build_run_by_caption", {"caption": run})
+        assert read["notions"] == [{"caption": a, "role": "created"}, {"caption": a, "role": "linked"}]
+        assert read["notionCount"] == 1
+
+        # merged groups: the notions move over
+        await call("merge_vertices", {"type": "notionGroup", "targetCaption": group_b,
+                                      "sourceCaptions": [group_a]})
+        assert captions(await call("get_notion_group_by_caption", {"caption": group_b}), "contains") == [a]
+    finally:
+        await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run})
+        for caption in (a, b):
+            await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+        for caption in (group_a, group_b):
+            await mcp_session.call_tool("delete_notion_group_by_caption", {"caption": caption})
+        for caption in (i1, i2):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
+async def test_move_and_delete_relationships(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    old, new = f"test_move_OLD_{ts}", f"test_move_NEW_{ts}"
+    i1, i2 = f"test_move_I1_{ts}", f"test_move_I2_{ts}"
+    run = f"test_move_RUN_{ts}"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    def captions(vertex, relationship):
+        return sorted(e["caption"] for e in vertex["relationships"].get(relationship, []))
+
+    try:
+        for caption in (i1, i2):
+            await call("create_interpretation", {"caption": caption})
+        await call("create_notion", {"caption": old, "relationships": {"isSupportedBy": [i1, i2]}})
+        await call("create_notion", {"caption": new})
+        await call("create_notion_build_run", {"caption": run, "notions": [{"caption": old, "role": "split"}]})
+
+        # one missing edge: nothing moves
+        refused = await mcp_session.call_tool("move_relationships", {
+            "sourceCaption": old, "targetCaption": new, "relationships": [
+                {"relationship": "isSupportedBy", "otherCaption": i2},
+                {"relationship": "isChallengedBy", "otherCaption": i1}]})
+        assert refused.isError
+        assert captions(await call("get_notion_by_caption", {"caption": old}), "isSupportedBy") == [i1, i2]
+
+        moved = await call("move_relationships", {
+            "sourceCaption": old, "targetCaption": new, "relationships": [
+                {"relationship": "isSupportedBy", "otherCaption": i2},
+                {"relationship": "isReferredBy", "otherCaption": run}]})
+        assert len(moved["edgesMoved"]) == 2
+        assert captions(await call("get_notion_by_caption", {"caption": old}), "isSupportedBy") == [i1]
+        assert captions(await call("get_notion_by_caption", {"caption": new}), "isSupportedBy") == [i2]
+        read = await call("get_notion_build_run_by_caption", {"caption": run})
+        assert read["notions"] == [{"caption": new, "role": "split"}]
+
+        deleted = await call("delete_relationships", {"relationships": [
+            {"relationship": "isSupportedBy", "sourceCaption": old, "targetCaption": i1},
+            {"relationship": "isSupportedBy", "sourceCaption": new, "targetCaption": i2},
+            {"relationship": "isSupportedBy", "sourceCaption": new, "targetCaption": i1},
+        ]})
+        assert [d["deleted_edges"] for d in deleted["result"]] == [1, 1, 0]
+    finally:
+        await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run})
+        for caption in (old, new):
+            await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+        for caption in (i1, i2):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
+async def test_notion_build_run_lifecycle(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    made, by_hand = f"test_nb_MADE_{ts}", f"test_nb_HAND_{ts}"
+    group = f"test_nb_GROUP_{ts}"
+    # created in the reverse of the verses' order
+    later, earlier = f"Jn 1:23: test_nb {ts}", f"Jn 1:22: test_nb {ts}"
+    run = f"test_nb_RUN_{ts}"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    async def interpretations(**arguments):
+        listed = await call("list_interpretations", {"searchText": f"test_nb {ts}", **arguments})
+        return [i["caption"] for i in listed["result"]]
+
+    try:
+        await call("create_interpretation", {"caption": later, "relationships": {"refersTo": ["Jn 1:23"]}})
+        await call("create_interpretation", {"caption": earlier, "relationships": {"refersTo": ["Jn 1:22"]}})
+        await call("create_notion", {"caption": made, "description": "d",
+                                     "relationships": {"isSupportedBy": [later]}})
+        await call("create_notion", {"caption": by_hand})
+        await call("create_notion_group", {"caption": group, "relationships": {"contains": [made]}})
+
+        assert await interpretations() == [earlier, later]
+        assert await interpretations(offset=1) == [later]
+        assert await interpretations(startVerseCaption="Jn 1:23") == [later]
+        assert await interpretations(withNotionBuildRun=False) == [earlier, later]
+
+        created = await call("create_notion_build_run", {
+            "caption": run, "startedAt": "2026-12-11T15:00:00+03:00",
+            "properties": {"runStatus": "running", "mode": "initial", "interpretationsSelected": 2},
+            "notions": [{"caption": made, "role": "created"}],
+            "notionGroups": [{"caption": group, "role": "created"}],
+            "interpretationCaptions": [later],
+        })
+        assert created["label"] == "notionBuildRun"
+        assert created["startedAt"] == "2026-12-11T12:00:00Z"
+        assert created["interpretationsSelected"] == 2
+        assert created["notionGroups"] == [{"caption": group, "role": "created"}]
+        assert await interpretations(withNotionBuildRun=False) == [earlier]
+        assert await interpretations(withNotionBuildRun=True) == [later]
+
+        listed = await call("list_notions", {
+            "searchText": ts, "createdByRun": True, "includeDescription": True,
+            "includeGroup": True, "includeCounts": True, "includeRuns": True})
+        assert listed["total"] == 1
+        notion = listed["notions"][0]
+        assert (notion["caption"], notion["description"], notion["groups"]) == (made, "d", [group])
+        assert (notion["supportingCount"], notion["challengingCount"]) == (1, 0)
+        assert notion["runs"] == [{"caption": run, "role": "created"}]
+        others = await call("list_notions", {"searchText": ts, "createdByRun": False})
+        assert [n["caption"] for n in others["notions"]] == [by_hand]
+        assert (await call("list_notions", {"searchText": ts}))["total"] == 2
+
+        updated = await call("update_notion_build_run", {
+            "caption": run,
+            "properties": {"runStatus": "completed", "costUsd": 0.05,
+                           "changes": {"deleted": ["x"]}, "interpretationsSelected": None},
+            "addNotions": [{"caption": made, "role": "created"}, {"caption": made, "role": "linked"}],
+            "addInterpretationCaptions": [earlier, later],
+        })
+        assert updated["runStatus"] == "completed" and updated["costUsd"] == 0.05
+        assert json.loads(updated["changes"]) == {"deleted": ["x"]}
+        assert "interpretationsSelected" not in updated
+        assert [n["role"] for n in updated["notions"]] == ["created", "linked"]  # no edge twice
+        assert updated["interpretationCount"] == 2
+
+        for refused in (
+            {"caption": run, "addNotions": [{"caption": made, "role": "invented"}]},
+            {"caption": run, "addNotionGroups": [{"caption": group, "role": "linked"}]},
+            {"caption": run, "properties": {"mode": "regroup"}},
+            {"caption": run, "properties": {"changes": "not json"}},
+        ):
+            assert (await mcp_session.call_tool("update_notion_build_run", refused)).isError, refused
+
+        runs = await call("list_notion_build_runs", {"limit": 1000})
+        mine = {r["caption"]: r for r in runs["runs"]}[run]
+        assert (mine["notionCount"], mine["notionGroupCount"], mine["interpretationCount"]) == (1, 1, 2)
+
+        await call("delete_notion_build_run_by_caption", {"caption": run})
+        await call("get_notion_by_caption", {"caption": made})
+    finally:
+        await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run})
+        for caption in (made, by_hand):
+            await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+        await mcp_session.call_tool("delete_notion_group_by_caption", {"caption": group})
+        for caption in (later, earlier):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})

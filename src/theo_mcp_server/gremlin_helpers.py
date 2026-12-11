@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -12,7 +13,8 @@ from mcp.server.session import ServerSession
 from .gremlin_client import AppContext, get_g
 from .schema import (
     ALLOWED_PROPS, ANALYSIS_REVIEW_DEFAULT, ANALYSIS_REVIEW_FIELDS, ANALYSIS_REVIEW_STATUSES,
-    FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, RUN_STATUSES,
+    FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, NOTION_BUILD_RUN_MODES, NOTION_BUILD_RUN_ROLES,
+    RUN_STATUSES,
 )
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
@@ -1876,6 +1878,591 @@ def list_reception_passage_analysis_runs(
             **flatten_value_map(row["properties"]),
             "analysisCount": int(row["analysisCount"]),
             "failedOnCount": int(row["failedOnCount"]),
+        }
+        for row in rows
+    ]
+    return {"total": total, "offset": offset, "limit": limit, "runs": runs}
+
+
+# --- editing edges: merge, move, delete in batches ------------------------------
+
+# The vertex types that can be merged into one of their own.
+MERGEABLE_LABELS = ("notion", "interpretation", "notionGroup")
+
+
+def _vertex_edges(g: GraphTraversalSource, id: int) -> list[dict[str, Any]]:
+    """Every edge of a vertex: `direction` ("out" / "in"), `label`, the vertex at the
+    other end (`other`, `otherType`, `otherCaption`) and the edge's `properties`.
+
+    Edges themselves are never fetched: they do not deserialize (DataType.custom).
+    """
+    edges = []
+    for direction in ("out", "in"):
+        t = g.V(id).outE() if direction == "out" else g.V(id).inE()
+        end = __.inV if direction == "out" else __.outV
+        rows = (
+            t.project("label", "other", "otherType", "otherCaption", "properties")
+            .by(__.label())
+            .by(end().id_())
+            .by(__.coalesce(end().values("type"), end().label()))
+            .by(__.coalesce(end().values("caption"), __.constant("")))
+            .by(__.valueMap())
+            .toList()
+        )
+        edges.extend({**row, "direction": direction} for row in rows)
+    return edges
+
+
+def _edge_key(edge: dict[str, Any]) -> tuple:
+    """What makes two edges of a vertex the same one: direction, label, other end and
+    properties (a run's edges to one notion differ by `role` only, and each says something)."""
+    props = tuple(sorted((str(k), str(v)) for k, v in edge["properties"].items()))
+    return edge["direction"], edge["label"], edge["other"], props
+
+
+def _edge_view(edge: dict[str, Any]) -> dict[str, Any]:
+    """An edge as it reads from the vertex: incoming ones under their inverse names."""
+    name = edge["label"]
+    if edge["direction"] == "in":
+        name = direct_reverse_mapping.get(name, read_only_reverse_mapping.get(name, name))
+    view = {"relationship": name, "otherCaption": edge["otherCaption"]}
+    if edge["properties"]:
+        view["properties"] = {str(k): v for k, v in edge["properties"].items()}
+    return view
+
+
+def _attach_edge(g: GraphTraversalSource, vertex_id: int, edge: dict[str, Any]) -> None:
+    """Give a vertex an edge like `edge` (taken from another vertex), properties included."""
+    source, target = (
+        (vertex_id, edge["other"]) if edge["direction"] == "out" else (edge["other"], vertex_id)
+    )
+    t = g.V(source).as_("a").V(target).as_("b").add_e(edge["label"]).from_("a").to("b")
+    for k, v in edge["properties"].items():
+        t = t.property(str(k), v)
+    t.iterate()
+
+
+def merge_vertices(
+    g: GraphTraversalSource,
+    label: str,
+    target_caption: str,
+    source_captions: list[str],
+    description: str | None = None,
+) -> dict[str, Any]:
+    """Move every edge of the source vertices to the target, then delete the sources.
+
+    Skipped, and listed in `edgesSkipped`: an edge the target already has (same
+    direction, label, other end and properties), an edge between the merged vertices,
+    and a second notion group for a notion or notionGroup (the target keeps its own;
+    one without a group takes the first source's).
+
+    Not one transaction: the sources are deleted only after all their edges have been
+    copied, so a call that failed half-way loses nothing and can be repeated.
+    """
+    label = normalize_label(label)
+    if label not in MERGEABLE_LABELS:
+        raise ValueError(f"Cannot merge {label}. Allowed: {list(MERGEABLE_LABELS)}")
+    captions = list(dict.fromkeys(source_captions or []))
+    if not captions:
+        raise ValueError("No source vertices to merge")
+    if target_caption in captions:
+        raise ValueError(f"The target is among the sources: {target_caption}")
+    target_id = get_unique_vertex_id_by_caption(g, target_caption, label)
+    source_ids = [get_unique_vertex_id_by_caption(g, c, label) for c in captions]
+    merged = {target_id, *source_ids}
+
+    def is_group_edge(edge: dict[str, Any]) -> bool:
+        return (
+            label in ("notion", "notionGroup") and edge["direction"] == "in"
+            and edge["label"] == "contains" and edge["otherType"] == "notionGroup"
+        )
+
+    own = _vertex_edges(g, target_id)
+    have = {_edge_key(e) for e in own}
+    grouped = any(is_group_edge(e) and e["other"] not in merged for e in own)
+
+    moved: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for source_id, source_caption in zip(source_ids, captions):
+        for edge in _vertex_edges(g, source_id):
+            if edge["other"] in merged:
+                reason = "between the merged vertices"
+            elif _edge_key(edge) in have:
+                reason = "the target has it"
+            elif is_group_edge(edge) and grouped:
+                reason = "the target is in a group already"
+            else:
+                _attach_edge(g, target_id, edge)
+                have.add(_edge_key(edge))
+                grouped = grouped or is_group_edge(edge)
+                moved.append({"from": source_caption, **_edge_view(edge)})
+                continue
+            skipped.append({"from": source_caption, **_edge_view(edge), "reason": reason})
+
+    if description is not None:
+        g.V(target_id).property("description", description).iterate()
+    for source_id in source_ids:
+        g.V(source_id).drop().iterate()
+
+    return {
+        "merged": True,
+        "label": label,
+        "target": target_caption,
+        "deleted": captions,
+        "edgesMoved": moved,
+        "edgesSkipped": skipped,
+    }
+
+
+def move_relationships(
+    g: GraphTraversalSource,
+    source_caption: str,
+    target_caption: str,
+    relationships: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Move the given edges from one vertex to another, properties included.
+
+    Each item is `{relationship, otherCaption}`, the relationship named as it reads
+    from the source vertex (`isSupportedBy` outgoing, `isReferredBy` incoming, ...).
+    All edges of that name to that vertex move; one the target has already is just
+    dropped from the source. Everything is checked before anything is written.
+    """
+    source = get_unique_vertex_by_caption(g, source_caption)
+    target = get_unique_vertex_by_caption(g, target_caption)
+    source_id, target_id = source["internal_id"], target["internal_id"]
+    if source_id == target_id:
+        raise ValueError("Source and target are the same vertex")
+    if not relationships:
+        raise ValueError("No relationships to move")
+
+    incoming = {v: k for k, v in {**direct_reverse_mapping, **read_only_reverse_mapping}.items()}
+    edges = _vertex_edges(g, source_id)
+    picked: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    for item in relationships:
+        unknown = set(item) - {"relationship", "otherCaption"}
+        if unknown or not item.get("relationship") or not item.get("otherCaption"):
+            raise ValueError(f"Each item needs exactly relationship and otherCaption, got {item}")
+        name = item["relationship"]
+        if name in incoming:
+            direction, label = "in", incoming[name]
+        else:
+            direction, label = "out", normalize_edge_label(name)
+        other_id = get_unique_vertex_by_caption(g, item["otherCaption"])["internal_id"]
+        if other_id == target_id:
+            raise ValueError(f"Would link the target to itself: {name} {item['otherCaption']}")
+        matching = [
+            e for e in edges
+            if (e["direction"], e["label"], e["other"]) == (direction, label, other_id)
+        ]
+        if not matching:
+            raise ValueError(f"{source_caption} has no edge {name} {item['otherCaption']}")
+        picked[(direction, label, other_id)] = matching
+
+    have = {_edge_key(e) for e in _vertex_edges(g, target_id)}
+    moved: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for (direction, label, other_id), matching in picked.items():
+        for edge in matching:
+            if _edge_key(edge) in have:
+                skipped.append({**_edge_view(edge), "reason": "the target has it"})
+                continue
+            _attach_edge(g, target_id, edge)
+            have.add(_edge_key(edge))
+            moved.append(_edge_view(edge))
+        t = g.V(source_id).outE(label) if direction == "out" else g.V(source_id).inE(label)
+        end = __.inV() if direction == "out" else __.outV()
+        t.where(end.hasId(other_id)).drop().iterate()
+
+    return {
+        "source": source_caption,
+        "target": target_caption,
+        "edgesMoved": moved,
+        "edgesSkipped": skipped,
+    }
+
+
+def delete_relationships(
+    g: GraphTraversalSource, relationships: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """Delete all edges of each `{relationship, sourceCaption, targetCaption}`.
+    Every caption is found before anything is deleted; an edge that is not there
+    counts as 0 deleted."""
+    resolved = []
+    for item in relationships:
+        missing = {"relationship", "sourceCaption", "targetCaption"} - set(item)
+        if missing:
+            raise ValueError(f"A relationship needs: {sorted(missing)}")
+        resolved.append((
+            item,
+            normalize_edge_label(item["relationship"]),
+            get_unique_vertex_by_caption(g, item["sourceCaption"])["internal_id"],
+            get_unique_vertex_by_caption(g, item["targetCaption"])["internal_id"],
+        ))
+    out = []
+    for item, label, source_id, target_id in resolved:
+        def edges() -> Any:
+            return g.V(source_id).outE(label).where(__.inV().hasId(target_id))
+        count = int(edges().count().next())
+        if count:
+            edges().drop().iterate()
+        out.append({
+            "relationship": label,
+            "sourceCaption": item["sourceCaption"],
+            "targetCaption": item["targetCaption"],
+            "deleted_edges": count,
+        })
+    return out
+
+
+# --- listing notions and interpretations -----------------------------------------------
+
+NOTION_RUN_LABEL = "notionBuildRun"
+
+
+def _created_by_run() -> Any:
+    """Matches a notion (or group) some notionBuildRun created."""
+    return __.inE("refersTo").has("role", "created").outV().has("type", NOTION_RUN_LABEL)
+
+
+def list_notions(
+    g: GraphTraversalSource,
+    created_by_run: bool | None = None,
+    include_description: bool = False,
+    include_group: bool = False,
+    include_counts: bool = False,
+    include_runs: bool = False,
+    search_text: str | None = None,
+    offset: int = 0,
+    limit: int = 5000,
+) -> dict[str, Any]:
+    """Notions ordered by caption, with what is asked for about each.
+
+    `created_by_run=True` keeps the notions a notionBuildRun created (those the
+    script may change), False the others (made by hand).
+    """
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    def matches() -> Any:
+        t = g.V().has("type", "notion")
+        if search_text:
+            t = t.has("caption", TextP.containing(search_text))
+        if created_by_run is True:
+            t = t.where(_created_by_run())
+        elif created_by_run is False:
+            t = t.not_(_created_by_run())
+        return t
+
+    columns: dict[str, Any] = {
+        "internal_id": __.id_(),
+        "caption": __.coalesce(__.values("caption"), __.constant("")),
+    }
+    if include_description:
+        columns["description"] = __.coalesce(__.values("description"), __.constant(""))
+    if include_group:
+        columns["groups"] = (
+            __.in_("contains").has("type", "notionGroup")
+            .coalesce(__.values("caption"), __.constant("")).fold()
+        )
+    if include_counts:
+        for key, edge in (("supportingCount", "isSupportedBy"), ("challengingCount", "isChallengedBy")):
+            columns[key] = __.out(edge).has("type", "interpretation").dedup().count()
+    if include_runs:
+        columns["runs"] = (
+            __.inE("refersTo").where(__.outV().has("type", NOTION_RUN_LABEL))
+            .project("caption", "role")
+            .by(__.outV().coalesce(__.values("caption"), __.constant("")))
+            .by(__.coalesce(__.values("role"), __.constant("")))
+            .fold()
+        )
+
+    total = int(matches().count().next())
+    t = (
+        matches().order()
+        .by(__.coalesce(__.values("caption"), __.constant("")), Order.asc)
+        .by(T.id, Order.asc)
+        .range_(offset, offset + limit)
+        .project(*columns)
+    )
+    for column in columns.values():
+        t = t.by(column)
+    return {"total": total, "offset": offset, "limit": limit, "notions": t.toList()}
+
+
+def list_interpretations(
+    g: GraphTraversalSource,
+    search_text: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    with_notion_build_run: bool | None = None,
+    start_verse_caption: str | None = None,
+    end_verse_caption: str | None = None,
+    include_verse_groups: bool = True,
+) -> list[dict[str, Any]]:
+    """Interpretations in the order of the verses they interpret (then by caption),
+    each with its properties and `verses`, the captions of those verses or groups.
+
+    `with_notion_build_run=False` keeps those no notionBuildRun has analyzed.
+    """
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+    if end_verse_caption and not start_verse_caption:
+        raise ValueError("endVerseCaption needs startVerseCaption")
+
+    if start_verse_caption:
+        start, end, _ = _resolve_verse_range(g, start_verse_caption, end_verse_caption)
+        t = (
+            _verse_range_targets(g, start, end, include_verse_groups)
+            .in_("refersTo").has("type", "interpretation").dedup()
+        )
+    else:
+        t = g.V().has("type", "interpretation")
+    if search_text:
+        t = t.has("caption", TextP.containing(search_text))
+    analyzed = __.in_(ANALYSIS_EDGE).has("type", NOTION_RUN_LABEL)
+    if with_notion_build_run is True:
+        t = t.where(analyzed)
+    elif with_notion_build_run is False:
+        t = t.not_(analyzed)
+
+    rows = (
+        t.project("properties", "verses")
+        .by(__.valueMap(True))
+        .by(
+            __.out("refersTo").has("type", P.within(["verse", "verseGroup"]))
+            .project("caption", "importIndex")
+            .by(__.coalesce(__.values("caption"), __.constant("")))
+            # a verse group stands where its first verse does
+            .by(__.coalesce(
+                __.values("importIndex"),
+                __.out("contains").values("importIndex").min_(),
+                __.constant(-1),
+            ))
+            .fold()
+        )
+        .toList()
+    )
+
+    def position(row: dict[str, Any]) -> tuple:
+        found = [(int(v["importIndex"]), v["caption"]) for v in row["verses"] if v["importIndex"] >= 0]
+        first = min(found)[0] if found else float("inf")
+        return first, str(row["properties"].get("caption", ""))
+
+    out = []
+    for row in sorted(rows, key=position)[offset:offset + limit]:
+        item = flatten_value_map(row["properties"])
+        item["verses"] = [v["caption"] for v in sorted(row["verses"], key=lambda v: v["importIndex"])]
+        out.append(item)
+    return out
+
+
+# --- notion build runs ------------------------------------------------------------------
+
+NOTION_RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[NOTION_RUN_LABEL] - {"caption", "startedAt"}))
+_NOTION_RUN_COUNTS = (
+    "interpretationsSelected", "interpretationsLinked", "interpretationsWithoutNotion",
+    "notionsCreated", "notionsLinked", "notionsMerged", "notionsSplit", "notionsRewritten",
+    "notionsDeleted", "groupsCreated", "groupsDeleted", "callsMade", *rc.TOKEN_FIELDS,
+)
+
+
+def _normalize_notion_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
+    """The properties of a notion build run -> stored values; None or "" clears one."""
+    unknown = set(properties) - set(NOTION_RUN_EXTRA_PROPS)
+    if unknown:
+        raise ValueError(
+            f"Unknown run properties: {sorted(unknown)}. Allowed: {list(NOTION_RUN_EXTRA_PROPS)}"
+        )
+    out: dict[str, Any] = {}
+    for key, raw in properties.items():
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            out[key] = None
+        elif key in _NOTION_RUN_COUNTS:
+            out[key] = rc.normalize_token_count(raw, key)
+        elif key == "durationSeconds":
+            out[key] = rc.normalize_duration_seconds(raw)
+        elif key == "costUsd":
+            out[key] = rc.normalize_cost_usd(raw)
+        elif key == "finishedAt":
+            out[key] = rc.normalize_analyzed_at(raw, key)
+        elif key == "analyst":
+            out[key] = rc.normalize_analyst(raw)
+        elif key == "runStatus":
+            if raw not in RUN_STATUSES:
+                raise ValueError(f"Invalid runStatus {raw!r}. Must be one of: {list(RUN_STATUSES)}")
+            out[key] = raw
+        elif key == "mode":
+            if raw not in NOTION_BUILD_RUN_MODES:
+                raise ValueError(f"Invalid mode {raw!r}. Must be one of: {list(NOTION_BUILD_RUN_MODES)}")
+            out[key] = raw
+        elif key == "changes":
+            try:
+                parsed = json.loads(raw) if isinstance(raw, str) else raw
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"changes must be a JSON object: {exc}") from None
+            if not isinstance(parsed, dict):
+                raise ValueError(f"changes must be a JSON object, got {raw!r}")
+            out[key] = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+        else:
+            out[key] = str(raw).strip()
+    return out
+
+
+def _resolve_notion_run_links(
+    g: GraphTraversalSource,
+    notions: list[dict[str, str]] | None,
+    groups: list[dict[str, str]] | None,
+    interpretation_captions: list[str] | None,
+) -> list[tuple[str, int, str | None]]:
+    """[(edge, target id, role)], all checked and found before anything is written."""
+    out: list[tuple[str, int, str | None]] = []
+    for label, items in (("notion", notions), ("notionGroup", groups)):
+        roles = NOTION_BUILD_RUN_ROLES[label]
+        for item in items or []:
+            if set(item) != {"caption", "role"}:
+                raise ValueError(f"A {label} of a run needs exactly caption and role, got {item}")
+            if item["role"] not in roles:
+                raise ValueError(f"Invalid role {item['role']!r} of a {label}. Must be one of: {list(roles)}")
+            out.append(("refersTo", get_unique_vertex_id_by_caption(g, item["caption"], label), item["role"]))
+    for caption in dict.fromkeys(interpretation_captions or []):
+        out.append((ANALYSIS_EDGE, get_unique_vertex_id_by_caption(g, caption, "interpretation"), None))
+    return out
+
+
+def _add_notion_run_links(
+    g: GraphTraversalSource, run_id: int, links: list[tuple[str, int, str | None]]
+) -> None:
+    """One edge per run, target and role: a repeated one is left as it is."""
+    for edge, target_id, role in links:
+        t = g.V(run_id).outE(edge).where(__.inV().hasId(target_id))
+        if role is not None:
+            t = t.has("role", role)
+        if t.count().next():
+            continue
+        t = g.V(run_id).as_("a").V(target_id).as_("b").add_e(edge).from_("a").to("b")
+        if role is not None:
+            t = t.property("role", role)
+        t.iterate()
+
+
+def read_notion_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """A run with `notions` and `notionGroups` (caption and role of each edge) and
+    `interpretations` (those it analyzed), and the count of distinct vertices of each."""
+    run = get_vertex_by_id(g, id)
+    for label, key, count in (
+        ("notion", "notions", "notionCount"),
+        ("notionGroup", "notionGroups", "notionGroupCount"),
+    ):
+        rows = (
+            g.V(id).outE("refersTo").where(__.inV().has("type", label))
+            .project("caption", "role")
+            .by(__.inV().coalesce(__.values("caption"), __.constant("")))
+            .by(__.coalesce(__.values("role"), __.constant("")))
+            .toList()
+        )
+        run[key] = sorted(rows, key=lambda r: (r["caption"], r["role"]))
+        run[count] = len({r["caption"] for r in rows})
+    captions = (
+        g.V(id).out(ANALYSIS_EDGE).has("type", "interpretation")
+        .coalesce(__.values("caption"), __.constant("")).toList()
+    )
+    run["interpretations"] = sorted(captions)
+    run["interpretationCount"] = len(captions)
+    return run
+
+
+def create_notion_build_run(
+    g: GraphTraversalSource,
+    caption: str | None = None,
+    started_at: str | None = None,
+    properties: dict[str, Any] | None = None,
+    notions: list[dict[str, str]] | None = None,
+    groups: list[dict[str, str]] | None = None,
+    interpretation_captions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Create a notion build run, optionally linked to vertices that exist."""
+    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    extras = _normalize_notion_run_extras(properties or {})
+    links = _resolve_notion_run_links(g, notions, groups, interpretation_captions)
+    caption = (caption or "").strip() or f"Notion build run {moment}"
+    if is_vertex_existing_by_caption(g, caption, NOTION_RUN_LABEL):
+        raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={caption}")
+    props = {"caption": caption, "startedAt": moment}
+    props.update({k: v for k, v in extras.items() if v is not None})
+
+    new_id = int(create_vertex(g, NOTION_RUN_LABEL, props)["created"]["internal_id"])
+    _add_notion_run_links(g, new_id, links)
+    return read_notion_build_run(g, new_id)
+
+
+def update_notion_build_run(
+    g: GraphTraversalSource,
+    caption: str,
+    properties: dict[str, Any] | None = None,
+    new_caption: str | None = None,
+    started_at: str | None = None,
+    add_notions: list[dict[str, str]] | None = None,
+    add_groups: list[dict[str, str]] | None = None,
+    add_interpretation_captions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Change some properties of a notion build run (None or "" clears one) and add links."""
+    id = get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_LABEL)
+    changes = _normalize_notion_run_extras(properties or {})
+    if started_at:
+        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+    renamed = (new_caption or "").strip()
+    if renamed and renamed != caption:
+        if is_vertex_existing_by_caption(g, renamed, NOTION_RUN_LABEL):
+            raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={renamed}")
+        changes["caption"] = renamed
+    links = _resolve_notion_run_links(g, add_notions, add_groups, add_interpretation_captions)
+    if not changes and not links:
+        raise ValueError("Nothing to update")
+
+    sets = validate_and_fix_properties(
+        NOTION_RUN_LABEL, {k: v for k, v in changes.items() if v is not None}, require_required=False
+    )
+    if sets:
+        t = g.V(id)
+        for k, v in sets.items():
+            t = t.property(k, v)
+        t.iterate()
+    drops = [k for k, v in changes.items() if v is None]
+    if drops:
+        g.V(id).properties(*drops).drop().iterate()
+    _add_notion_run_links(g, id, links)
+    return read_notion_build_run(g, id)
+
+
+def list_notion_build_runs(g: GraphTraversalSource, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+    """Notion build runs, newest first, each with the counts of what it points at."""
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+
+    total = int(g.V().has("type", NOTION_RUN_LABEL).count().next())
+    rows = (
+        g.V().has("type", NOTION_RUN_LABEL)
+        .order()
+        .by(__.coalesce(__.values("startedAt"), __.constant("")), Order.desc)
+        .by(T.id, Order.asc)
+        .range_(offset, offset + limit)
+        .project("properties", "notionCount", "notionGroupCount", "interpretationCount")
+        .by(__.valueMap(True))
+        .by(__.out("refersTo").has("type", "notion").dedup().count())
+        .by(__.out("refersTo").has("type", "notionGroup").dedup().count())
+        .by(__.out(ANALYSIS_EDGE).has("type", "interpretation").count())
+        .toList()
+    )
+    runs = [
+        {
+            **flatten_value_map(row["properties"]),
+            **{k: int(row[k]) for k in ("notionCount", "notionGroupCount", "interpretationCount")},
         }
         for row in rows
     ]

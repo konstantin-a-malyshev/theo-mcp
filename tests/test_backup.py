@@ -338,6 +338,7 @@ def test_excluded_vertex_labels_default_to_verse_and_reception_passage(monkeypat
         "receptionPassageAnalysisRun",
         "interpretation",
         "interpretationBuildRun",
+        "notionBuildRun",
         "person",
         "verseGroup",
     } == set(types)
