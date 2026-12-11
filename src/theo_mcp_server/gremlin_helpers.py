@@ -1410,6 +1410,8 @@ def list_reception_passage_analyses(
         if verse_range is not None and (run_id is not None or passage_id is not None) else None
     )
 
+    newest: dict[str, list] = {}  # the ids latest_only picks, found once
+
     def matches() -> Any:
         if run_id is not None:
             t = g.V(run_id).out(RUN_EDGE).has("type", ANALYSIS_LABEL)
@@ -1439,13 +1441,26 @@ def list_reception_passage_analyses(
         elif review is not None:
             t = t.has("reviewStatus", review)
         if latest_only:
-            # newest first, then the first of each passage
-            t = (
-                t.order()
-                .by(__.coalesce(__.values("analyzedAt"), __.constant("")), Order.desc)
-                .by(T.id, Order.asc)
-                .dedup().by(__.out(ANALYSIS_EDGE).id_())
-            )
+            # the newest analysis of each passage, chosen here: `order().dedup().by(...)` on the
+            # server sometimes kept an older one (the test for it failed one run in three)
+            if "latest_ids" not in newest:
+                rows = (
+                    t.project("id", "passage", "analyzedAt")
+                    .by(T.id)
+                    .by(__.coalesce(__.out(ANALYSIS_EDGE).id_(), __.constant(-1)))
+                    .by(__.coalesce(__.values("analyzedAt"), __.constant("")))
+                    .toList()
+                )
+                best: dict[Any, tuple] = {}
+                for row in rows:
+                    key = (row["analyzedAt"], -int(row["id"]))  # a tie goes to the lower id
+                    if row["passage"] == -1:  # linked to no passage: it is its own newest
+                        best[("none", row["id"])] = (key, row["id"])
+                    elif row["passage"] not in best or key > best[row["passage"]][0]:
+                        best[row["passage"]] = (key, row["id"])
+                newest["latest_ids"] = [i for _, i in best.values()]
+            ids = newest["latest_ids"]
+            t = g.V(ids) if ids else g.V().hasId(-1)
         if with_interpretation_build_run is True:
             t = t.where(__.in_(ANALYSIS_EDGE).has("type", INTERPRETATION_RUN_LABEL))
         elif with_interpretation_build_run is False:
