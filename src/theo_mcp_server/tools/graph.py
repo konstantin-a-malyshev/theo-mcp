@@ -24,6 +24,7 @@ from ..gremlin_helpers import (
     get_unique_vertex_by_caption,
     get_unique_vertex_id_by_caption,
     create_edge,
+    set_relationship_reasons as set_reasons,
     search_vertices,
     flatten_value_map,
     update_vertex_properties_by_caption,
@@ -41,7 +42,7 @@ from theo_mcp_server import gremlin_helpers
 def register_graph_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
-    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, reasons: dict[str, str] | None = None) -> dict[str, Any]:
         """
             Create a notion vertex.
 
@@ -62,6 +63,10 @@ def register_graph_tools(mcp: FastMCP) -> None:
             Each relationship should map to a list of captions of existing notions, interpretations, verses, notionGroups, scholarlyWorks, verseGroups, persons, or receptionPassageAnalyses.
             A notion is an idea not bound to a verse: it `isSupportedBy` / `isChallengedBy` the interpretations
             (readings of a verse) it rests on or that go against it.
+
+            `reasons` is optional: the caption of an interpretation -> why it supports / challenges
+            this notion (one or two sentences), kept as `reason` on that edge. Only for captions
+            under isSupportedBy / supports / isChallengedBy / challenges.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -71,7 +76,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
-            return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in, reasons)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -666,14 +671,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
     def create_relationships(
         ctx: Context[ServerSession, AppContext],
         relationships: list[dict[str, str]]) -> list[dict[str, Any]]:
-        """Create multiple relationships. Each relationship should be a dict with keys: relationship, sourceCaption, targetCaption."""
+        """Create multiple relationships. Each relationship should be a dict with keys: relationship, sourceCaption, targetCaption,
+        and optionally `reason` (supports / challenges only: why the source supports or challenges the target)."""
         results = []
         try:
             g = get_g(ctx)
             for rel in relationships:
                 source = get_unique_vertex_by_caption(g, rel["sourceCaption"])
                 target = get_unique_vertex_by_caption(g, rel["targetCaption"])
-                result = create_edge(g, rel["relationship"], source["internal_id"], target["internal_id"])
+                result = create_edge(g, rel["relationship"], source["internal_id"], target["internal_id"], rel.get("reason"))
                 results.append(result)
             return results
         except Exception:
@@ -685,13 +691,29 @@ def register_graph_tools(mcp: FastMCP) -> None:
         relationship: str,
         sourceCaption: str,
         targetCaption: str,
+        reason: str | None = None,
     ) -> dict[str, Any]:
-        """Create a relationship of type `relationship` going from a vertex with `sourceCaption` to a vertex with `targetCaption."""
+        """Create a relationship of type `relationship` going from a vertex with `sourceCaption` to a vertex with `targetCaption.
+        `reason` (supports / challenges only) says why the source supports or challenges the target."""
         try:
             g = get_g(ctx)
             source = get_unique_vertex_by_caption(g, sourceCaption)
             target = get_unique_vertex_by_caption(g, targetCaption)
-            return create_edge(g, relationship, source["internal_id"], target["internal_id"])
+            return create_edge(g, relationship, source["internal_id"], target["internal_id"], reason)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def set_relationship_reasons(
+        ctx: Context[ServerSession, AppContext],
+        relationships: list[dict[str, str]]) -> dict[str, Any]:
+        """Store the `reason` on existing supports / challenges edges: why an interpretation supports or
+        challenges a notion. Each item is a dict with keys relationship (`isSupportedBy` or `isChallengedBy`,
+        from the notion; or `supports` / `challenges`, from the interpretation), sourceCaption,
+        targetCaption (the two ends, as the relationship reads) and reason. Every edge is
+        checked first (it must exist exactly once); nothing is changed when one fails."""
+        try:
+            return set_reasons(get_g(ctx), relationships)
         except Exception:
             raise ToolError(traceback.format_exc())
 

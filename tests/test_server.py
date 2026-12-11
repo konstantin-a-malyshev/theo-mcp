@@ -1699,6 +1699,67 @@ async def test_move_and_delete_relationships(mcp_session):
 
 
 @pytest.mark.anyio
+async def test_relationship_reasons(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    n1, n2 = f"test_reason_N1_{ts}", f"test_reason_N2_{ts}"
+    i1, i2, i3 = (f"test_reason_I{k}_{ts}" for k in (1, 2, 3))
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    def reasons(vertex):
+        return sorted((r["relationship"], r["otherCaption"], r["reason"]) for r in vertex.get("reasons", []))
+
+    try:
+        for caption in (i1, i2, i3):
+            await call("create_interpretation", {"caption": caption})
+        await call("create_notion", {
+            "caption": n1,
+            "relationships": {"isSupportedBy": [i1], "isChallengedBy": [i2]},
+            "reasons": {i1: "because one", i2: "because two"}})
+        assert reasons(await call("get_notion_by_caption", {"caption": n1})) == [
+            ("isChallengedBy", i2, "because two"), ("isSupportedBy", i1, "because one")]
+
+        # a reason only belongs to a supports / challenges edge, and to a linked caption
+        bad = await mcp_session.call_tool("create_notion", {
+            "caption": f"test_reason_BAD_{ts}", "relationships": {"isSupportedBy": [i1]}, "reasons": {i3: "x"}})
+        assert bad.isError
+        bad = await mcp_session.call_tool("create_relationship", {
+            "relationship": "refersTo", "sourceCaption": n1, "targetCaption": i3, "reason": "x"})
+        assert bad.isError
+
+        await call("create_notion", {"caption": n2, "relationships": {"isSupportedBy": [i1]}})
+        assert reasons(await call("get_notion_by_caption", {"caption": n2})) == []
+        await call("create_relationship", {"relationship": "isSupportedBy", "sourceCaption": n2,
+                                           "targetCaption": i3, "reason": "because three"})
+
+        # existing edges get their reason; a missing edge stops everything
+        refused = await mcp_session.call_tool("set_relationship_reasons", {"relationships": [
+            {"relationship": "isSupportedBy", "sourceCaption": n2, "targetCaption": i1, "reason": "late one"},
+            {"relationship": "isChallengedBy", "sourceCaption": n2, "targetCaption": i1, "reason": "none"}]})
+        assert refused.isError
+        assert reasons(await call("get_notion_by_caption", {"caption": n2})) == [
+            ("isSupportedBy", i3, "because three")]
+        done = await call("set_relationship_reasons", {"relationships": [
+            {"relationship": "isSupportedBy", "sourceCaption": n2, "targetCaption": i1, "reason": "late one"},
+            {"relationship": "isSupportedBy", "sourceCaption": n2, "targetCaption": i3, "reason": "because three"}]})
+        assert done == {"edgesChecked": 2, "edgesChanged": 1}
+
+        # merging: i1 supports both notions for different reasons, one edge stays, the target's reason
+        await call("merge_vertices", {"type": "notion", "targetCaption": n1, "sourceCaptions": [n2]})
+        assert reasons(await call("get_notion_by_caption", {"caption": n1})) == [
+            ("isChallengedBy", i2, "because two"), ("isSupportedBy", i1, "because one"),
+            ("isSupportedBy", i3, "because three")]
+    finally:
+        for caption in (n1, n2):
+            await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+        for caption in (i1, i2, i3):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
 async def test_notion_build_run_lifecycle(mcp_session):
     ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     made, by_hand = f"test_nb_MADE_{ts}", f"test_nb_HAND_{ts}"

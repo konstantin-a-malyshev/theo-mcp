@@ -210,13 +210,24 @@ def create_vertex_and_connect_by_captions(
     properties: dict[str, Any],
     edges_out : dict[str, list[str]] | None = None,
     edges_in  : dict[str, list[str]] | None = None,
+    reasons: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
     Create a vertex, then connect it to existing vertices identified by their *captions*.
 
     - edges_out: new -> targets
     - edges_in:  sources -> new
+    - reasons: caption of the other end -> `reason` kept on the supports / challenges edge to it
     """
+    reasons = reasons or {}
+    ends = {c for d in (edges_out, edges_in) for cs in (d or {}).values() for c in cs}
+    if set(reasons) - ends:
+        raise ValueError(f"reasons for captions that are not linked: {sorted(set(reasons) - ends)}")
+    for d in (edges_out, edges_in):
+        for edge_label, captions in (d or {}).items():
+            for cap in captions:
+                if cap in reasons:
+                    check_edge_reason(edge_label, reasons[cap])
 
     created = create_vertex(g, label=label, properties=properties)["created"]
     new_internal_id = int(created["internal_id"])
@@ -238,14 +249,14 @@ def create_vertex_and_connect_by_captions(
         for edge_label, captions in edges_out.items():
             for cap in captions:
                 target = get_unique_vertex_by_caption(g, cap)
-                result = create_edge(g, edge_label, new_internal_id, target["internal_id"])
+                result = create_edge(g, edge_label, new_internal_id, target["internal_id"], reasons.get(cap))
                 results["edges_created"].append(result)
 
     if edges_in:
         for edge_label, captions in edges_in.items():
             for cap in captions:
                 source = get_unique_vertex_by_caption(g, cap)
-                result = create_edge(g, edge_label, source["internal_id"], new_internal_id)
+                result = create_edge(g, edge_label, source["internal_id"], new_internal_id, reasons.get(cap))
                 results["edges_created"].append(result)
     return results
 
@@ -312,6 +323,22 @@ def read_vertex_with_edges(g: GraphTraversalSource, id: int) -> dict[str, Any]:
 
     vertex['relationships'] = {**out_edges[0], **reverse_direct_relationship_keys(in_edges[0])}
 
+    reasons = (
+        g.V(id).bothE().has("reason")
+        .project("relationship", "direction", "otherCaption", "reason")
+        .by(__.label())
+        .by(__.choose(__.outV().hasId(id), __.constant("out"), __.constant("in")))
+        .by(__.otherV().values("caption"))
+        .by(__.values("reason"))
+        .toList()
+    )
+    if reasons:
+        vertex["reasons"] = [
+            {"relationship": direct_reverse_mapping.get(r["relationship"], r["relationship"]) if r["direction"] == "in" else r["relationship"],
+             "otherCaption": r["otherCaption"], "reason": r["reason"]}
+            for r in reasons
+        ]
+
     return vertex
 
 # Fields of the containing receptionWork that are returned alongside a passage.
@@ -364,21 +391,41 @@ def get_vertex_by_id(g: GraphTraversalSource, id: int) -> dict[str, Any]:
         raise ValueError(f"Vertex not found: id={id}")
     return flatten_value_map(raw[0])
 
-def create_edge(g: GraphTraversalSource, edge_label: str, source_vertex_id: int, target_vertex_id: int) -> dict[str, Any]:
-    """Connect two existing vertices with an edge."""
+EDGE_REASON_LABELS = ("isSupportedBy", "isChallengedBy", "supports", "challenges")
+
+
+def check_edge_reason(edge_label: str, reason: Any) -> str:
+    """`reason` says why an interpretation supports or challenges a notion: only those edges carry it."""
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("reason must be a non-empty string")
+    if normalize_edge_label(edge_label) not in EDGE_REASON_LABELS:
+        raise ValueError(f"reason belongs on a supports / challenges edge, not on {edge_label}")
+    return reason.strip()
+
+
+def create_edge(
+    g: GraphTraversalSource, edge_label: str, source_vertex_id: int, target_vertex_id: int,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Connect two existing vertices with an edge; `reason` (supports / challenges only) is kept on it."""
     e = normalize_edge_label(edge_label)
+    if reason is not None:
+        reason = check_edge_reason(e, reason)
 
     source = get_vertex_by_id(g, source_vertex_id)
     target = get_vertex_by_id(g, target_vertex_id)
 
-    g.V(source_vertex_id).as_("a") \
+    t = g.V(source_vertex_id).as_("a") \
         .V(target_vertex_id).as_("b") \
-        .add_e(e).from_("a").to("b") \
-        .iterate()
+        .add_e(e).from_("a").to("b")
+    if reason is not None:
+        t = t.property("reason", reason)
+    t.iterate()
 
     return {
         "edge_created": {
             "edge_label": e,
+            **({"reason": reason} if reason is not None else {}),
             "source": {"label": source["label"], "internal_id": source.get("id"), "caption": source.get("caption")},
             "target": {"label": target["label"], "internal_id": target.get("id"), "caption": target.get("caption")},
         }
@@ -1930,8 +1977,10 @@ def _vertex_edges(g: GraphTraversalSource, id: int) -> list[dict[str, Any]]:
 
 def _edge_key(edge: dict[str, Any]) -> tuple:
     """What makes two edges of a vertex the same one: direction, label, other end and
-    properties (a run's edges to one notion differ by `role` only, and each says something)."""
-    props = tuple(sorted((str(k), str(v)) for k, v in edge["properties"].items()))
+    properties (a run's edges to one notion differ by `role` only, and each says something),
+    except `reason`: the same interpretation supporting two notions for different reasons is
+    one edge once they are merged, and the target's reason stays."""
+    props = tuple(sorted((str(k), str(v)) for k, v in edge["properties"].items() if k != "reason"))
     return edge["direction"], edge["label"], edge["other"], props
 
 
@@ -2482,3 +2531,36 @@ def list_notion_build_runs(g: GraphTraversalSource, offset: int = 0, limit: int 
         for row in rows
     ]
     return {"total": total, "offset": offset, "limit": limit, "runs": runs}
+
+
+def set_relationship_reasons(g: GraphTraversalSource, items: list[dict[str, str]]) -> dict[str, Any]:
+    """Store `reason` on existing supports / challenges edges.
+
+    Each item: relationship, sourceCaption, targetCaption, reason (as `create_relationships`).
+    Checked all together first: every edge must exist exactly once. Edges that already
+    have the same reason are left alone.
+    """
+    plan = []
+    for item in items:
+        label = normalize_edge_label(item["relationship"])
+        reason = check_edge_reason(label, item["reason"])
+        source = get_unique_vertex_by_caption(g, item["sourceCaption"])
+        target = get_unique_vertex_by_caption(g, item["targetCaption"])
+
+        def edge(src=source["internal_id"], tgt=target["internal_id"], lbl=label):
+            # edges are never fetched (they do not deserialize): they are addressed by their ends
+            return g.V(src).outE(lbl).where(__.inV().hasId(tgt))
+
+        found = edge().count().next()
+        if found != 1:
+            raise ValueError(
+                f"Expected one {label} edge {item['sourceCaption']} -> {item['targetCaption']}, found {found}"
+            )
+        plan.append((edge, reason))
+    changed = 0
+    for edge, reason in plan:
+        if edge().has("reason", reason).count().next():
+            continue
+        edge().property("reason", reason).iterate()
+        changed += 1
+    return {"edgesChecked": len(plan), "edgesChanged": changed}
