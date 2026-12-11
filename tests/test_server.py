@@ -1760,6 +1760,52 @@ async def test_relationship_reasons(mcp_session):
 
 
 @pytest.mark.anyio
+async def test_notion_run_analysis_hash(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    i1, i2 = f"Jn 1:22: test_hash1 {ts}", f"Jn 1:23: test_hash2 {ts}"
+    run = f"test_hash_RUN_{ts}"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    async def analyses():
+        listed = await call("list_interpretations", {"searchText": f"test_hash", "includeNotionAnalyses": True})
+        return {i["caption"]: [(a["run"], a["hash"]) for a in i["notionAnalyses"]]
+                for i in listed["result"] if ts in i["caption"]}
+
+    try:
+        for c, v in ((i1, "Jn 1:22"), (i2, "Jn 1:23")):
+            await call("create_interpretation", {"caption": c, "relationships": {"refersTo": [v]}})
+        assert await analyses() == {i1: [], i2: []}
+        await call("create_notion_build_run", {
+            "caption": run, "interpretationCaptions": [{"caption": i1, "hash": "h1"}, i2]})
+        assert await analyses() == {i1: [(run, "h1")], i2: [(run, "")]}
+
+        # an edge that exists gets the hash, and no second edge is made
+        updated = await call("update_notion_build_run", {
+            "caption": run, "addInterpretationCaptions": [{"caption": i1, "hash": "h2"}, {"caption": i2, "hash": "h3"}]})
+        assert updated["interpretationCount"] == 2
+        assert updated["interpretationHashes"] == {i1: "h2", i2: "h3"}
+        assert await analyses() == {i1: [(run, "h2")], i2: [(run, "h3")]}
+
+        refused = await mcp_session.call_tool("update_notion_build_run", {
+            "caption": run, "addInterpretationCaptions": [{"caption": i1, "hash": ""}]})
+        assert refused.isError
+
+        # a changed interpretation is taken again: its stale edge is withdrawn
+        deleted = await call("delete_relationships", {"relationships": [
+            {"relationship": "analyzes", "sourceCaption": run, "targetCaption": i1}]})
+        assert [d["deleted_edges"] for d in deleted["result"]] == [1]
+        assert await analyses() == {i1: [], i2: [(run, "h3")]}
+    finally:
+        await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run})
+        for c in (i1, i2):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": c})
+
+
+@pytest.mark.anyio
 async def test_notion_build_run_lifecycle(mcp_session):
     ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     made, by_hand = f"test_nb_MADE_{ts}", f"test_nb_HAND_{ts}"

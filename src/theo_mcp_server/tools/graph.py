@@ -177,6 +177,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         startVerseCaption: str | None = None,
         endVerseCaption: str | None = None,
         includeVerseGroups: bool = True,
+        includeNotionAnalyses: bool = False,
     ) -> list[dict[str, Any]]:
         """
         List interpretations in the order of the verses they interpret, each with its
@@ -188,13 +189,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
           taken into the notions); true: only those some run has
         - startVerseCaption / endVerseCaption — only those of a verse of the range (at most
           1000 verses), directly or, unless includeVerseGroups is false, through a verse group
+        - includeNotionAnalyses — add `notionAnalyses` to each: the notion build runs that
+          analyzed it, newest first, each {run, startedAt, hash}; hash is the one the run
+          stored on its `analyzes` edge ("" if it stored none)
         - offset, limit — the page of the result
         """
         try:
             g = get_g(ctx)
             return gremlin_helpers.list_interpretations(
                 g, searchText, limit, offset, withNotionBuildRun,
-                startVerseCaption, endVerseCaption, includeVerseGroups,
+                startVerseCaption, endVerseCaption, includeVerseGroups, includeNotionAnalyses,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1962,7 +1966,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         properties: dict[str, Any] | None = None,
         notions: list[dict[str, str]] | None = None,
         notionGroups: list[dict[str, str]] | None = None,
-        interpretationCaptions: list[str] | None = None,
+        interpretationCaptions: list[str | dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """
         Create a notionBuildRun: one batch run that builds notions out of interpretations,
@@ -1978,7 +1982,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
           `created` edge, so every notion a run makes needs one
         - notionGroups — {caption, role}, role: created or rewritten
         - interpretationCaptions — the interpretations the run took, those that rest on no
-          notion too: run -`analyzes`-> interpretation
+          notion too: run -`analyzes`-> interpretation. Each is a caption, or {caption, hash}:
+          the hash of what the run read of it (its caption and description), kept as `hash` on
+          the `analyzes` edge, so that a later run can tell whether the interpretation changed
+          since (`list_interpretations` includeNotionAnalyses). Passing a hash for an edge that
+          exists sets it
         - properties, all optional:
           - runStatus — running, completed or interrupted
           - mode — initial, incremental or revision
@@ -2026,7 +2034,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         startedAt: str | None = None,
         addNotions: list[dict[str, str]] | None = None,
         addNotionGroups: list[dict[str, str]] | None = None,
-        addInterpretationCaptions: list[str] | None = None,
+        addInterpretationCaptions: list[str | dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """
         Change a notion build run, found by caption. Only what is passed changes; a null or

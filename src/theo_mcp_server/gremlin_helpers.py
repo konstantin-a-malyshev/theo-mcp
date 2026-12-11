@@ -2264,11 +2264,14 @@ def list_interpretations(
     start_verse_caption: str | None = None,
     end_verse_caption: str | None = None,
     include_verse_groups: bool = True,
+    include_notion_analyses: bool = False,
 ) -> list[dict[str, Any]]:
     """Interpretations in the order of the verses they interpret (then by caption),
     each with its properties and `verses`, the captions of those verses or groups.
 
     `with_notion_build_run=False` keeps those no notionBuildRun has analyzed.
+    `include_notion_analyses` adds `notionAnalyses`: the runs that analyzed it, newest first,
+    each {run, startedAt, hash} (the hash the run stored on its `analyzes` edge, "" if none).
     """
     if offset < 0:
         raise ValueError(f"offset must be >= 0, got {offset}")
@@ -2293,8 +2296,10 @@ def list_interpretations(
     elif with_notion_build_run is False:
         t = t.not_(analyzed)
 
+    columns = ["properties", "verses"] + (["analyses"] if include_notion_analyses else [])
+    t = t.project(*columns)
     rows = (
-        t.project("properties", "verses")
+        t
         .by(__.valueMap(True))
         .by(
             __.out("refersTo").has("type", P.within(["verse", "verseGroup"]))
@@ -2308,8 +2313,17 @@ def list_interpretations(
             ))
             .fold()
         )
-        .toList()
     )
+    if include_notion_analyses:
+        rows = rows.by(
+            __.inE(ANALYSIS_EDGE).where(__.outV().has("type", NOTION_RUN_LABEL))
+            .project("run", "startedAt", "hash")
+            .by(__.outV().coalesce(__.values("caption"), __.constant("")))
+            .by(__.outV().coalesce(__.values("startedAt"), __.constant("")))
+            .by(__.coalesce(__.values("hash"), __.constant("")))
+            .fold()
+        )
+    rows = rows.toList()
 
     def position(row: dict[str, Any]) -> tuple:
         found = [(int(v["importIndex"]), v["caption"]) for v in row["verses"] if v["importIndex"] >= 0]
@@ -2320,6 +2334,8 @@ def list_interpretations(
     for row in sorted(rows, key=position)[offset:offset + limit]:
         item = flatten_value_map(row["properties"])
         item["verses"] = [v["caption"] for v in sorted(row["verses"], key=lambda v: v["importIndex"])]
+        if include_notion_analyses:
+            item["notionAnalyses"] = sorted(row["analyses"], key=lambda a: (a["startedAt"], a["run"]), reverse=True)
         out.append(item)
     return out
 
@@ -2380,10 +2396,12 @@ def _resolve_notion_run_links(
     g: GraphTraversalSource,
     notions: list[dict[str, str]] | None,
     groups: list[dict[str, str]] | None,
-    interpretation_captions: list[str] | None,
-) -> list[tuple[str, int, str | None]]:
-    """[(edge, target id, role)], all checked and found before anything is written."""
-    out: list[tuple[str, int, str | None]] = []
+    interpretations: list[str | dict[str, str]] | None,
+) -> list[tuple[str, int, str | None, str | None]]:
+    """[(edge, target id, role, hash)], all checked and found before anything is written.
+    An interpretation is a caption, or {caption, hash}: the hash of what the run read (caption and
+    description), kept on the `analyzes` edge to tell later whether the interpretation changed."""
+    out: list[tuple[str, int, str | None, str | None]] = []
     for label, items in (("notion", notions), ("notionGroup", groups)):
         roles = NOTION_BUILD_RUN_ROLES[label]
         for item in items or []:
@@ -2391,25 +2409,43 @@ def _resolve_notion_run_links(
                 raise ValueError(f"A {label} of a run needs exactly caption and role, got {item}")
             if item["role"] not in roles:
                 raise ValueError(f"Invalid role {item['role']!r} of a {label}. Must be one of: {list(roles)}")
-            out.append(("refersTo", get_unique_vertex_id_by_caption(g, item["caption"], label), item["role"]))
-    for caption in dict.fromkeys(interpretation_captions or []):
-        out.append((ANALYSIS_EDGE, get_unique_vertex_id_by_caption(g, caption, "interpretation"), None))
+            out.append(("refersTo", get_unique_vertex_id_by_caption(g, item["caption"], label), item["role"], None))
+    seen: set[str] = set()
+    for item in interpretations or []:
+        if isinstance(item, str):
+            caption, hash_ = item, None
+        else:
+            if set(item) - {"caption", "hash"} or "caption" not in item:
+                raise ValueError(f"An interpretation of a run is a caption or {{caption, hash}}, got {item}")
+            caption, hash_ = item["caption"], item.get("hash")
+            if hash_ is not None and (not isinstance(hash_, str) or not hash_.strip()):
+                raise ValueError(f"hash of {caption!r} must be a non-empty string")
+        if caption in seen:
+            continue
+        seen.add(caption)
+        out.append((ANALYSIS_EDGE, get_unique_vertex_id_by_caption(g, caption, "interpretation"), None, hash_))
     return out
 
 
 def _add_notion_run_links(
-    g: GraphTraversalSource, run_id: int, links: list[tuple[str, int, str | None]]
+    g: GraphTraversalSource, run_id: int, links: list[tuple[str, int, str | None, str | None]]
 ) -> None:
-    """One edge per run, target and role: a repeated one is left as it is."""
-    for edge, target_id, role in links:
-        t = g.V(run_id).outE(edge).where(__.inV().hasId(target_id))
-        if role is not None:
-            t = t.has("role", role)
-        if t.count().next():
+    """One edge per run, target and role: a repeated one is left as it is, except that a hash
+    given for an `analyzes` edge that has none, or another, is stored on it."""
+    for edge, target_id, role, hash_ in links:
+        def existing():
+            t = g.V(run_id).outE(edge).where(__.inV().hasId(target_id))
+            return t.has("role", role) if role is not None else t
+
+        if existing().count().next():
+            if hash_ is not None and not existing().has("hash", hash_).count().next():
+                existing().property("hash", hash_).iterate()
             continue
         t = g.V(run_id).as_("a").V(target_id).as_("b").add_e(edge).from_("a").to("b")
         if role is not None:
             t = t.property("role", role)
+        if hash_ is not None:
+            t = t.property("hash", hash_)
         t.iterate()
 
 
@@ -2436,6 +2472,15 @@ def read_notion_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
     )
     run["interpretations"] = sorted(captions)
     run["interpretationCount"] = len(captions)
+    hashes = (
+        g.V(id).outE(ANALYSIS_EDGE).has("hash").where(__.inV().has("type", "interpretation"))
+        .project("caption", "hash")
+        .by(__.inV().coalesce(__.values("caption"), __.constant("")))
+        .by(__.values("hash"))
+        .toList()
+    )
+    if hashes:
+        run["interpretationHashes"] = {h["caption"]: h["hash"] for h in sorted(hashes, key=lambda h: h["caption"])}
     return run
 
 
@@ -2446,7 +2491,7 @@ def create_notion_build_run(
     properties: dict[str, Any] | None = None,
     notions: list[dict[str, str]] | None = None,
     groups: list[dict[str, str]] | None = None,
-    interpretation_captions: list[str] | None = None,
+    interpretation_captions: list[str | dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Create a notion build run, optionally linked to vertices that exist."""
     moment = rc.normalize_analyzed_at(started_at, "startedAt")
@@ -2471,7 +2516,7 @@ def update_notion_build_run(
     started_at: str | None = None,
     add_notions: list[dict[str, str]] | None = None,
     add_groups: list[dict[str, str]] | None = None,
-    add_interpretation_captions: list[str] | None = None,
+    add_interpretation_captions: list[str | dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Change some properties of a notion build run (None or "" clears one) and add links."""
     id = get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_LABEL)

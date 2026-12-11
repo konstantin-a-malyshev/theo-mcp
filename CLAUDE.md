@@ -6,6 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Use short git commit comments.
 - All Gremlin traversal code lives in [gremlin_helpers.py](src/theo_mcp_server/gremlin_helpers.py). Tools in `src/theo_mcp_server/tools/` must not build Gremlin queries inline — they should obtain `g` via `get_g(ctx)` and delegate to a helper. Prefer reusing existing helpers (e.g. `get_unique_vertex_by_caption`, `get_unique_vertex_id_by_caption`, `create_edge`, `read_vertex_with_edges`, `delete_vertex_by_id`) before writing new traversals.
+- **theo-mcp is data access only, no business logic.** A tool reads, writes, links, moves or deletes what it is asked to and
+  validates against the schema; it never decides that one change should cause another (withdrawing edges when an interpretation
+  changes, re-marking a vertex as unprocessed, choosing which duplicate to keep). The caller that makes a change decides what else
+  follows and does it with the same tools. If a caller keeps needing a sequence of calls, add a generic batch tool, not a rule.
+  The server's `instructions` (server.py) say this to every client.
+- Everything a process needs to continue lives in the graph, so tools and properties exist for the state callers need (e.g. the `hash` on a notionBuildRun's `analyzes` edge).
 
 ## Project
 
