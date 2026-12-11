@@ -1355,7 +1355,7 @@ def list_reception_passage_analyses(
     include_verse_groups: bool = True,
     exclude_verse_captions: list[str] | None = None,
     latest_only: bool = False,
-    with_notion_build_run: bool | None = None,
+    with_interpretation_build_run: bool | None = None,
 ) -> dict[str, Any]:
     """Analyses, newest first, optionally of one passage or run, by analyst or version.
 
@@ -1364,8 +1364,8 @@ def list_reception_passage_analyses(
     off) through a verse group, as in `list_reception_passages`.
     `exclude_verse_captions` drops the analyses of passages that point at one of
     these verses or groups. `latest_only` keeps, of the matching analyses of each
-    passage, the newest. `with_notion_build_run` keeps the analyses that some
-    notionBuildRun analyzes (True) or that none does (False); with `latest_only`,
+    passage, the newest. `with_interpretation_build_run` keeps the analyses that some
+    interpretationBuildRun analyzes (True) or that none does (False); with `latest_only`,
     it filters the newest analyses, so an older one never stands in for them.
 
     `analyst` matches a substring, so `model=claude-opus-5-5` or `human:` select
@@ -1444,10 +1444,10 @@ def list_reception_passage_analyses(
                 .by(T.id, Order.asc)
                 .dedup().by(__.out(ANALYSIS_EDGE).id_())
             )
-        if with_notion_build_run is True:
-            t = t.where(__.in_(ANALYSIS_EDGE).has("type", NOTION_RUN_LABEL))
-        elif with_notion_build_run is False:
-            t = t.not_(__.in_(ANALYSIS_EDGE).has("type", NOTION_RUN_LABEL))
+        if with_interpretation_build_run is True:
+            t = t.where(__.in_(ANALYSIS_EDGE).has("type", INTERPRETATION_RUN_LABEL))
+        elif with_interpretation_build_run is False:
+            t = t.not_(__.in_(ANALYSIS_EDGE).has("type", INTERPRETATION_RUN_LABEL))
         return t
 
     total = int(matches().count().next())
@@ -1677,33 +1677,33 @@ def update_reception_passage_analysis_run(
     return read_reception_passage_analysis_run(g, id)
 
 
-# --- notion build runs ----------------------------------------------------------
+# --- interpretation build runs ----------------------------------------------------------
 
-NOTION_RUN_LABEL = "notionBuildRun"
+INTERPRETATION_RUN_LABEL = "interpretationBuildRun"
 # edge -> (the type of vertex it goes to, its list and its count in a read run)
-NOTION_RUN_EDGES: dict[str, tuple[str, str, str]] = {
-    "refersTo": ("notion", "notions", "notionCount"),
+INTERPRETATION_RUN_EDGES: dict[str, tuple[str, str, str]] = {
+    "refersTo": ("interpretation", "interpretations", "interpretationCount"),
     ANALYSIS_EDGE: (ANALYSIS_LABEL, "analyses", "analysisCount"),
 }
-NOTION_RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[NOTION_RUN_LABEL] - {"caption", "startedAt"}))
-_NOTION_RUN_COUNTS = (
+INTERPRETATION_RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[INTERPRETATION_RUN_LABEL] - {"caption", "startedAt"}))
+_INTERPRETATION_RUN_COUNTS = (
     "meaningsSelected", "meaningsPlaced", "meaningsWithdrawn", "callsMade",
-    "notionsCreated", "notionsExtended", *rc.TOKEN_FIELDS,
+    "interpretationsCreated", "interpretationsExtended", "personsCreated", *rc.TOKEN_FIELDS,
 )
 
 
-def _normalize_notion_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
-    """The properties of a notion build run -> stored values; None or "" clears one."""
-    unknown = set(properties) - set(NOTION_RUN_EXTRA_PROPS)
+def _normalize_interpretation_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
+    """The properties of an interpretation build run -> stored values; None or "" clears one."""
+    unknown = set(properties) - set(INTERPRETATION_RUN_EXTRA_PROPS)
     if unknown:
         raise ValueError(
-            f"Unknown run properties: {sorted(unknown)}. Allowed: {list(NOTION_RUN_EXTRA_PROPS)}"
+            f"Unknown run properties: {sorted(unknown)}. Allowed: {list(INTERPRETATION_RUN_EXTRA_PROPS)}"
         )
     out: dict[str, Any] = {}
     for key, raw in properties.items():
         if raw is None or (isinstance(raw, str) and not raw.strip()):
             out[key] = None
-        elif key in _NOTION_RUN_COUNTS:
+        elif key in _INTERPRETATION_RUN_COUNTS:
             out[key] = rc.normalize_token_count(raw, key)
         elif key == "durationSeconds":
             out[key] = rc.normalize_duration_seconds(raw)
@@ -1722,20 +1722,20 @@ def _normalize_notion_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _resolve_notion_run_links(
+def _resolve_interpretation_run_links(
     g: GraphTraversalSource, links: dict[str, list[str] | None]
 ) -> list[tuple[str, int]]:
     """[(edge, target id)] for the captions of each edge, all found before anything is written."""
     out = []
     for edge, captions in links.items():
-        if edge not in NOTION_RUN_EDGES:
-            raise ValueError(f"Unknown edge of a notion build run: {edge}")
+        if edge not in INTERPRETATION_RUN_EDGES:
+            raise ValueError(f"Unknown edge of an interpretation build run: {edge}")
         for caption in dict.fromkeys(captions or []):
-            out.append((edge, get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_EDGES[edge][0])))
+            out.append((edge, get_unique_vertex_id_by_caption(g, caption, INTERPRETATION_RUN_EDGES[edge][0])))
     return out
 
 
-def _add_notion_run_links(g: GraphTraversalSource, run_id: int, links: list[tuple[str, int]]) -> None:
+def _add_interpretation_run_links(g: GraphTraversalSource, run_id: int, links: list[tuple[str, int]]) -> None:
     """One edge per run, edge label and target: a repeated one is left as it is."""
     for edge, target_id in links:
         # count, not hasNext: an Edge object would not deserialize (DataType.custom)
@@ -1743,11 +1743,11 @@ def _add_notion_run_links(g: GraphTraversalSource, run_id: int, links: list[tupl
             create_edge(g, edge, run_id, target_id)
 
 
-def read_notion_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
-    """A run with `notions` (it refers to) and `analyses` (it analyzes), sorted captions,
-    and `notionCount` / `analysisCount`."""
+def read_interpretation_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """A run with `interpretations` (it refers to) and `analyses` (it analyzes), sorted captions,
+    and `interpretationCount` / `analysisCount`."""
     run = get_vertex_by_id(g, id)
-    for edge, (label, key, count) in NOTION_RUN_EDGES.items():
+    for edge, (label, key, count) in INTERPRETATION_RUN_EDGES.items():
         captions = (
             g.V(id).out(edge).has("type", label)
             .coalesce(__.values("caption"), __.constant("")).toList()
@@ -1757,29 +1757,29 @@ def read_notion_build_run(g: GraphTraversalSource, id: int) -> dict[str, Any]:
     return run
 
 
-def create_notion_build_run(
+def create_interpretation_build_run(
     g: GraphTraversalSource,
     caption: str | None = None,
     started_at: str | None = None,
     properties: dict[str, Any] | None = None,
     links: dict[str, list[str] | None] | None = None,
 ) -> dict[str, Any]:
-    """Create a notion build run, optionally linked to notions and analyses that exist."""
+    """Create an interpretation build run, optionally linked to interpretations and analyses that exist."""
     moment = rc.normalize_analyzed_at(started_at, "startedAt")
-    extras = _normalize_notion_run_extras(properties or {})
-    resolved = _resolve_notion_run_links(g, links or {})
-    caption = (caption or "").strip() or f"Notion build run {moment}"
-    if is_vertex_existing_by_caption(g, caption, NOTION_RUN_LABEL):
-        raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={caption}")
+    extras = _normalize_interpretation_run_extras(properties or {})
+    resolved = _resolve_interpretation_run_links(g, links or {})
+    caption = (caption or "").strip() or f"Interpretation build run {moment}"
+    if is_vertex_existing_by_caption(g, caption, INTERPRETATION_RUN_LABEL):
+        raise ValueError(f"Vertex already exists: label={INTERPRETATION_RUN_LABEL} caption={caption}")
     props = {"caption": caption, "startedAt": moment}
     props.update({k: v for k, v in extras.items() if v is not None})
 
-    new_id = int(create_vertex(g, NOTION_RUN_LABEL, props)["created"]["internal_id"])
-    _add_notion_run_links(g, new_id, resolved)
-    return read_notion_build_run(g, new_id)
+    new_id = int(create_vertex(g, INTERPRETATION_RUN_LABEL, props)["created"]["internal_id"])
+    _add_interpretation_run_links(g, new_id, resolved)
+    return read_interpretation_build_run(g, new_id)
 
 
-def update_notion_build_run(
+def update_interpretation_build_run(
     g: GraphTraversalSource,
     caption: str,
     properties: dict[str, Any] | None = None,
@@ -1787,22 +1787,22 @@ def update_notion_build_run(
     started_at: str | None = None,
     add_links: dict[str, list[str] | None] | None = None,
 ) -> dict[str, Any]:
-    """Change some properties of a notion build run (None or "" clears one) and add links."""
-    id = get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_LABEL)
-    changes = _normalize_notion_run_extras(properties or {})
+    """Change some properties of an interpretation build run (None or "" clears one) and add links."""
+    id = get_unique_vertex_id_by_caption(g, caption, INTERPRETATION_RUN_LABEL)
+    changes = _normalize_interpretation_run_extras(properties or {})
     if started_at:
         changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
     renamed = (new_caption or "").strip()
     if renamed and renamed != caption:
-        if is_vertex_existing_by_caption(g, renamed, NOTION_RUN_LABEL):
-            raise ValueError(f"Vertex already exists: label={NOTION_RUN_LABEL} caption={renamed}")
+        if is_vertex_existing_by_caption(g, renamed, INTERPRETATION_RUN_LABEL):
+            raise ValueError(f"Vertex already exists: label={INTERPRETATION_RUN_LABEL} caption={renamed}")
         changes["caption"] = renamed
-    resolved = _resolve_notion_run_links(g, add_links or {})
+    resolved = _resolve_interpretation_run_links(g, add_links or {})
     if not changes and not resolved:
         raise ValueError("Nothing to update")
 
     sets = validate_and_fix_properties(
-        NOTION_RUN_LABEL, {k: v for k, v in changes.items() if v is not None}, require_required=False
+        INTERPRETATION_RUN_LABEL, {k: v for k, v in changes.items() if v is not None}, require_required=False
     )
     if sets:
         t = g.V(id)
@@ -1812,36 +1812,36 @@ def update_notion_build_run(
     drops = [k for k, v in changes.items() if v is None]
     if drops:
         g.V(id).properties(*drops).drop().iterate()
-    _add_notion_run_links(g, id, resolved)
-    return read_notion_build_run(g, id)
+    _add_interpretation_run_links(g, id, resolved)
+    return read_interpretation_build_run(g, id)
 
 
-def list_notion_build_runs(
+def list_interpretation_build_runs(
     g: GraphTraversalSource, offset: int = 0, limit: int = 50
 ) -> dict[str, Any]:
-    """Notion build runs, newest first, each with the counts of its edges."""
+    """Interpretation build runs, newest first, each with the counts of its edges."""
     if offset < 0:
         raise ValueError(f"offset must be >= 0, got {offset}")
     if limit <= 0:
         raise ValueError(f"limit must be > 0, got {limit}")
 
-    total = int(g.V().has("type", NOTION_RUN_LABEL).count().next())
+    total = int(g.V().has("type", INTERPRETATION_RUN_LABEL).count().next())
     rows = (
-        g.V().has("type", NOTION_RUN_LABEL)
+        g.V().has("type", INTERPRETATION_RUN_LABEL)
         .order()
         .by(__.coalesce(__.values("startedAt"), __.constant("")), Order.desc)
         .by(T.id, Order.asc)
         .range_(offset, offset + limit)
-        .project("properties", "notionCount", "analysisCount")
+        .project("properties", "interpretationCount", "analysisCount")
         .by(__.valueMap(True))
-        .by(__.out("refersTo").has("type", "notion").count())
+        .by(__.out("refersTo").has("type", "interpretation").count())
         .by(__.out(ANALYSIS_EDGE).has("type", ANALYSIS_LABEL).count())
         .toList()
     )
     runs = [
         {
             **flatten_value_map(row["properties"]),
-            "notionCount": int(row["notionCount"]),
+            "interpretationCount": int(row["interpretationCount"]),
             "analysisCount": int(row["analysisCount"]),
         }
         for row in rows

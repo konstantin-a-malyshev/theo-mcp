@@ -15,6 +15,10 @@ Dry run by default; `--apply` writes.
     python scripts/retype_vertices.py --from book --to scholarlyWork --apply
     python scripts/retype_vertices.py --from scholarlyWork --to receptionWork \
         --caption "Justin Martyr. The First Apology" --apply
+    python scripts/retype_vertices.py --from notion --to interpretation \
+        --captions-file captions.txt --apply
+    python scripts/retype_vertices.py --from notionBuildRun --to interpretationBuildRun \
+        --rename-prop notionsCreated=interpretationsCreated --apply
 """
 
 from __future__ import annotations
@@ -44,10 +48,11 @@ def read_vertices(
     gremlin_python 3.7.3 against JanusGraph crashes the GraphBinary reader.
     """
     t = g.V().has("type", type_)
-    if captions:
+    # an index lookup per caption costs ~0.4 s; past a handful, a scan of the type is faster
+    if captions and len(captions) <= 20:
         t = t.has("caption", P.within(captions) if len(captions) > 1 else captions[0])
 
-    return (
+    rows = (
         t.project("internal_id", "label", "props", "out", "in")
         .by(T.id)
         .by(__.label())
@@ -70,6 +75,10 @@ def read_vertices(
         )
         .toList()
     )
+    if captions and len(captions) > 20:
+        wanted = set(captions)
+        rows = [r for r in rows if _single(r["props"].get("caption", "")) in wanted]
+    return rows
 
 
 def _single(value: Any) -> Any:
@@ -80,13 +89,16 @@ def _single(value: Any) -> Any:
 
 
 def create_vertex_with_props(
-    g: GraphTraversalSource, label: str, props: dict[str, Any]
+    g: GraphTraversalSource, label: str, props: dict[str, Any],
+    renames: dict[str, str] | None = None,
 ) -> int:
-    """Create a vertex under `label` with `props` copied verbatim (`type` = label)."""
+    """Create a vertex under `label` with `props` copied verbatim (`type` = label),
+    a key in `renames` stored under its new name."""
     t = g.add_v(label).property("type", label)
     for key, raw in props.items():
         if key == "type":
             continue
+        key = (renames or {}).get(key, key)
         value = _single(raw)
         for item in value if isinstance(value, list) else [value]:
             t = t.property(key, item)
@@ -116,7 +128,8 @@ def copy_edges(
 
 
 def retype_vertex(
-    g: GraphTraversalSource, vertex: dict[str, Any], to_type: str
+    g: GraphTraversalSource, vertex: dict[str, Any], to_type: str,
+    renames: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Re-create one vertex under `to_type`, copy edges, verify, drop the original."""
     old_id = int(vertex["internal_id"])
@@ -124,7 +137,7 @@ def retype_vertex(
     expected_out = len(vertex["out"])
     expected_in = len(vertex["in"])
 
-    new_id = create_vertex_with_props(g, to_type, vertex["props"])
+    new_id = create_vertex_with_props(g, to_type, vertex["props"], renames)
     copy_edges(g, new_id, vertex["out"], vertex["in"])
 
     actual_out = g.V(new_id).outE().count().next()
@@ -186,6 +199,17 @@ async def main() -> int:
         dest="captions",
         help="restrict to this caption (repeatable); default: every vertex of --from",
     )
+    parser.add_argument(
+        "--captions-file",
+        help="restrict to the captions of this UTF-8 file, one per line (added to --caption)",
+    )
+    parser.add_argument(
+        "--rename-prop",
+        action="append",
+        default=[],
+        metavar="OLD=NEW",
+        help="store property OLD under NEW (repeatable)",
+    )
     parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
     parser.add_argument("--log", help="write the id mapping to this JSON file")
     args = parser.parse_args()
@@ -193,9 +217,20 @@ async def main() -> int:
     if args.from_type == args.to_type:
         parser.error("--from and --to are the same type")
 
+    if args.captions_file:
+        with open(args.captions_file, encoding="utf-8") as fh:
+            args.captions = (args.captions or []) + [ln.strip() for ln in fh if ln.strip()]
+    renames = dict(r.split("=", 1) for r in args.rename_prop)
+
     g = await get_g_for_tests()
 
     vertices = read_vertices(g, args.from_type, args.captions)
+    if args.captions:
+        missing = set(args.captions) - {str(_single(v["props"].get("caption", ""))) for v in vertices}
+        if missing:
+            print(f"WARNING {len(missing)} captions not found as type={args.from_type}:")
+            for c in sorted(missing):
+                print(f"  {c}")
     if not vertices:
         print(
             f"Nothing to do: no vertices with type={args.from_type}"
@@ -217,7 +252,7 @@ async def main() -> int:
     migrated: list[dict[str, Any]] = []
     try:
         for v in vertices:
-            result = retype_vertex(g, v, args.to_type)
+            result = retype_vertex(g, v, args.to_type, renames)
             migrated.append(result)
             print(
                 f"  ok {result['old_internal_id']} -> {result['new_internal_id']}"

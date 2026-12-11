@@ -3,6 +3,7 @@ from __future__ import annotations
 # Canonical label mapping (case-insensitive inputs)
 LABELS_CANON: dict[str, str] = {
     "notion": "notion",
+    "interpretation": "interpretation",
     "person": "person",
     "scholarlywork": "scholarlyWork",
     "scholarlyWork": "scholarlyWork",
@@ -20,8 +21,8 @@ LABELS_CANON: dict[str, str] = {
     "receptionPassageAnalysis": "receptionPassageAnalysis",
     "receptionpassageanalysisrun": "receptionPassageAnalysisRun",
     "receptionPassageAnalysisRun": "receptionPassageAnalysisRun",
-    "notionbuildrun": "notionBuildRun",
-    "notionBuildRun": "notionBuildRun",
+    "interpretationbuildrun": "interpretationBuildRun",
+    "interpretationBuildRun": "interpretationBuildRun",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -208,13 +209,25 @@ RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
     "problems",                # what went wrong
 }
 
+# One interpretation of a verse or a group of verses: what church writers read into
+# those words, whoever holds it. Made by theo-research's `build_interpretations.py`
+# from the meanings of analyses (their `referenceExegesis`), one interpretation for
+# all the writers who read the verse alike. Its edges, all of labels the graph has:
+# `-refersTo->` the verse or verseGroup it interprets; `-isSupportedBy->` an analysis
+# whose author holds it (own or accepted), `-isChallengedBy->` one whose author
+# rejects it, `-refersTo->` one whose author only reports it; `-isSupportedBy->` the
+# person who holds it, when that is one known person. A notion (an idea not bound to
+# a verse) `-isSupportedBy->` / `-isChallengedBy->` the interpretations it rests on.
+# `description`: Claim / Includes / Not, what belongs to it and what does not.
+INTERPRETATION_PROPS: set[str] = {"caption", "description"}
+
 # One batch run that turns the meanings of analyses (their `referenceExegesis`) into
-# notions, made by theo-research's `build_notions.py`, with the edges the graph has:
-# `notionBuildRun -refersTo-> notion` (made by the run, or given more meanings by it)
-# and `notionBuildRun -analyzes-> receptionPassageAnalysis` (an analysis whose
-# meanings the run placed). Not `contains`: that edge makes a notion part of a
-# notion group, and the notion trees read it.
-NOTION_BUILD_RUN_PROPS: set[str] = {
+# interpretations, made by theo-research's `build_interpretations.py`, with the edges
+# the graph has: `interpretationBuildRun -refersTo-> interpretation` (made by the run,
+# or given more meanings by it) and `interpretationBuildRun -analyzes->
+# receptionPassageAnalysis` (an analysis whose meanings the run placed). Not
+# `contains`: the notion trees read that edge as group membership.
+INTERPRETATION_BUILD_RUN_PROPS: set[str] = {
     "caption",
     "startedAt",
     "finishedAt",
@@ -222,10 +235,11 @@ NOTION_BUILD_RUN_PROPS: set[str] = {
     "analyst",                 # as in the analyses
     "selectionCriteria",       # which meanings the run took (a verse, a range), free text
     "meaningsSelected",        # meanings the criteria gave that were not placed yet
-    "meaningsPlaced",          # put into a notion by the run
-    "meaningsWithdrawn",       # taken out of their notions: their passage was analyzed again
-    "notionsCreated",          # of the notions it refers to, those the run made
-    "notionsExtended",         # and those that existed and got more meanings
+    "meaningsPlaced",          # put into an interpretation by the run
+    "meaningsWithdrawn",       # taken out of their interpretations: their passage was analyzed again
+    "interpretationsCreated",  # of the interpretations it refers to, those the run made
+    "interpretationsExtended", # and those that existed and got more meanings
+    "personsCreated",          # persons the run added: the one known holder of a reported reading
     "callsMade",               # model calls
     "durationSeconds",         # wall clock of the whole run
     "costUsd",
@@ -255,6 +269,7 @@ RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")
 
 ALLOWED_PROPS: dict[str, set[str]] = {
     "notion": {"caption", "description", "quotation"},
+    "interpretation": INTERPRETATION_PROPS,
     "person": PERSON_PROPS,
     "scholarlyWork": {"caption"},
     "verse": {"chapter", "RST", "bookShort", "book", "caption", "importIndex", "verse"},
@@ -265,11 +280,12 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "receptionPassage": RECEPTION_PASSAGE_PROPS,
     "receptionPassageAnalysis": RECEPTION_PASSAGE_ANALYSIS_PROPS,
     "receptionPassageAnalysisRun": RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS,
-    "notionBuildRun": NOTION_BUILD_RUN_PROPS,
+    "interpretationBuildRun": INTERPRETATION_BUILD_RUN_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
     "notion": {"caption"},
+    "interpretation": {"caption"},
     "person": {"caption"},
     "scholarlyWork": {"caption"},
     "verse": {"caption"},
@@ -280,7 +296,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionPassage": {"caption"},
     "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
     "receptionPassageAnalysisRun": {"caption", "startedAt"},
-    "notionBuildRun": {"caption", "startedAt"},
+    "interpretationBuildRun": {"caption", "startedAt"},
 }
 
 # The logical levels of a biblIndex locus, in the order `locusStart` joins them.

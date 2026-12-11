@@ -381,35 +381,60 @@ machine-readable schema (YAML) and validate against that.
 Analyses are made by hand or by an agent and no import rebuilds them, so the
 graph backup exports them, `analyzes` edges included.
 
-## `notionBuildRun`
+## `interpretation`
+
+One reading of a verse or a group of verses: what church writers read into those
+words, whoever holds it. All the writers who read the verse alike lead to one
+interpretation. A `notion` is the next level up: an idea not bound to a verse,
+which `isSupportedBy` (or `isChallengedBy`) the interpretations it rests on.
+
+```
+interpretation -refersTo->       verse | verseGroup
+interpretation -isSupportedBy->  receptionPassageAnalysis   the author holds it (own or accepted)
+interpretation -isChallengedBy-> receptionPassageAnalysis   the author rejects it
+interpretation -refersTo->       receptionPassageAnalysis   the author only reports it
+interpretation -isSupportedBy->  person                     its one known holder
+notion         -isSupportedBy->  interpretation
+```
+
+The caption is `<verse caption>: <claim>` and names no holder: who holds it is in
+the edges. `description` holds `Claim:` / `Includes:` / `Not:` lines. Those made by
+theo-research's `build_interpretations.py` end in ` (AI)`. Until 2026-12-11 they
+were notions. Tools: `create_` / `update_` / `get_..._by_caption` /
+`delete_..._by_caption` `interpretation` and `list_interpretations`.
+
+## `interpretationBuildRun`
 
 One batch run that puts the meanings of analyses (the lines of their
-`referenceExegesis`) into notions, normally made by theo-research's `build_notions.py`.
+`referenceExegesis`) into interpretations, normally made by theo-research's
+`build_interpretations.py`. Until 2026-12-11 it was `notionBuildRun`.
 
 ```
-notionBuildRun -refersTo-> notion
-notionBuildRun -analyzes-> receptionPassageAnalysis
+interpretationBuildRun -refersTo-> interpretation
+interpretationBuildRun -analyzes-> receptionPassageAnalysis
 ```
 
-The edges the graph already has: `refersTo` a notion the run made or gave more
-meanings (how many of each: `notionsCreated`, `notionsExtended`); `analyzes` an
-analysis whose meanings the run put into notions. Read from the other end they are
-`isReferredBy` and `isAnalyzedBy`. An analysis's own passage stays the one it
-`analyzes` itself. Not `contains`: that edge makes a notion part of a notion group,
-and the notion trees read it. One edge per run, label and target. Deleting a run keeps its notions and analyses. Tools:
+The edges the graph already has: `refersTo` an interpretation the run made or gave
+more meanings (how many of each: `interpretationsCreated`, `interpretationsExtended`);
+`analyzes` an analysis whose meanings the run put into interpretations. Read from the
+other end they are `isReferredBy` and `isAnalyzedBy`. An analysis's own passage stays
+the one it `analyzes` itself. Not `contains`: the notion trees read that edge as
+group membership. One edge per run, label and target. Deleting a run keeps its
+interpretations and analyses. Tools:
 `create_` / `get_..._by_caption` / `update_` / `delete_..._by_caption`
-`notion_build_run` and `list_notion_build_runs`.
+`interpretation_build_run` and `list_interpretation_build_runs`.
 
 | Property | Meaning |
 |---|---|
-| `caption` | given by the caller, else `Notion build run <startedAt>`; unique |
+| `caption` | given by the caller, else `Interpretation build run <startedAt>`; unique |
 | `startedAt`, `finishedAt` | ISO 8601, stored in UTC to the second |
 | `runStatus` | `running`, `completed` or `interrupted` |
 | `analyst` | what the run was made with, format as in the analyses |
 | `selectionCriteria` | free text: which meanings were taken (a verse, a range) |
 | `meaningsSelected` | the meanings the criteria gave that were not placed yet |
-| `meaningsPlaced`, `meaningsWithdrawn` | placed into notions; taken out of them because their passage was analyzed again |
-| `notionsCreated`, `notionsExtended` | of the notions it refers to: made by the run, and existing ones given more meanings |
+| `meaningsPlaced`, `meaningsWithdrawn` | placed into interpretations; taken out of them because their passage was analyzed again |
+| `interpretationsCreated`, `interpretationsExtended` | of the interpretations it refers to: made by the run, and existing ones given more meanings |
+| `personsCreated` | persons the run added as the one known holder of a reported reading |
 | `callsMade` | model calls |
 | `durationSeconds`, `costUsd`, `tokens…` | of the whole run |
 | `comments`, `problems` | free text |

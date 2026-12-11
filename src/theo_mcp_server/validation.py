@@ -28,9 +28,9 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
         "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
         "tokensOutput",
     ),
-    "notionBuildRun": (
+    "interpretationBuildRun": (
         "meaningsSelected", "meaningsPlaced", "meaningsWithdrawn", "callsMade",
-        "notionsCreated", "notionsExtended",
+        "interpretationsCreated", "interpretationsExtended", "personsCreated",
         "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
         "tokensOutput",
     ),
@@ -40,7 +40,7 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
 FLOAT_PROPS: dict[str, tuple[str, ...]] = {
     "receptionPassageAnalysis": ("durationSeconds", "costUsd"),
     "receptionPassageAnalysisRun": ("durationSeconds", "costUsd"),
-    "notionBuildRun": ("durationSeconds", "costUsd"),
+    "interpretationBuildRun": ("durationSeconds", "costUsd"),
 }
 
 # Properties stored as booleans, per label.

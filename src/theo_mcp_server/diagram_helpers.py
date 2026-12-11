@@ -12,6 +12,7 @@ from .gremlin_helpers import get_subgraph_by_captions
 
 _NODE_STYLE: dict[str, dict[str, str]] = {
     "notion":       {"shape": "ellipse",    "fillcolor": "#fff3b0", "style": "filled"},
+    "interpretation": {"shape": "ellipse",  "fillcolor": "#fde4cf", "style": "filled,dashed"},
     "notionGroup":  {"shape": "folder",     "fillcolor": "#ffd6a5", "style": "filled"},
     "verse":        {"shape": "box",        "fillcolor": "#caffbf", "style": "filled,rounded"},
     "verseGroup":   {"shape": "folder",     "fillcolor": "#9bf6ff", "style": "filled"},

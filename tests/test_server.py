@@ -900,7 +900,7 @@ async def test_list_analyses_by_verse_range(mcp_session):
 
 
 @pytest.mark.anyio
-async def test_notion_build_run_lifecycle(mcp_session):
+async def test_interpretation_build_run_lifecycle(mcp_session):
     timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     passage_caption = f"test_nrun_PASSAGE_{timestamp}"
     old_notion = f"test_nrun_OLD_{timestamp}"
@@ -920,65 +920,66 @@ async def test_notion_build_run_lifecycle(mcp_session):
             "passageCaption": passage_caption, "analyst": analyst.replace("build-notions", "x"),
             "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
         }))["caption"]
-        await call("create_notion", {"caption": old_notion})
+        await call("create_interpretation", {"caption": old_notion})
 
-        run = await call("create_notion_build_run", {
+        run = await call("create_interpretation_build_run", {
             "caption": run_caption,
             "startedAt": "2026-12-10T15:00:00+03:00",
             "properties": {"runStatus": "running", "analyst": analyst,
                            "selectionCriteria": "verse Jn 1:23", "meaningsSelected": 3},
-            "notionCaptions": [old_notion],
+            "interpretationCaptions": [old_notion],
         })
-        assert run["label"] == "notionBuildRun"
+        assert run["label"] == "interpretationBuildRun"
         assert run["startedAt"] == "2026-12-10T12:00:00Z"
         assert run["meaningsSelected"] == 3
-        assert run["notions"] == [old_notion] and run["analysisCount"] == 0
+        assert run["interpretations"] == [old_notion] and run["analysisCount"] == 0
         mine = {"passageCaption": passage_caption, "latestOnly": True}
-        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": False}))["total"] == 1
-        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": True}))["total"] == 0
+        assert (await call("list_reception_passage_analyses", {**mine, "withInterpretationBuildRun": False}))["total"] == 1
+        assert (await call("list_reception_passage_analyses", {**mine, "withInterpretationBuildRun": True}))["total"] == 0
 
-        await call("create_notion", {"caption": new_notion, "description": "d"})
-        updated = await call("update_notion_build_run", {
+        await call("create_interpretation", {"caption": new_notion, "description": "d"})
+        updated = await call("update_interpretation_build_run", {
             "caption": run_caption,
             "properties": {"runStatus": "completed", "meaningsPlaced": 3, "callsMade": 1,
-                           "notionsCreated": 1, "notionsExtended": 1,
+                           "interpretationsCreated": 1, "interpretationsExtended": 1,
                            "costUsd": 0.05, "durationSeconds": 12.5, "selectionCriteria": None},
-            "addNotionCaptions": [new_notion, old_notion],
+            "addInterpretationCaptions": [new_notion, old_notion],
             "addAnalysisCaptions": [analysis],
         })
         assert updated["runStatus"] == "completed"
         assert updated["costUsd"] == 0.05
-        assert updated["notionsCreated"] == 1
+        assert updated["interpretationsCreated"] == 1
         assert "selectionCriteria" not in updated
-        assert updated["notions"] == sorted([new_notion, old_notion])
-        assert updated["notionCount"] == 2  # a repeated edge is not added again
+        assert updated["interpretations"] == sorted([new_notion, old_notion])
+        assert updated["interpretationCount"] == 2  # a repeated edge is not added again
         assert updated["analyses"] == [analysis]
-        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": False}))["total"] == 0
-        assert (await call("list_reception_passage_analyses", {**mine, "withNotionBuildRun": True}))["total"] == 1
+        assert (await call("list_reception_passage_analyses", {**mine, "withInterpretationBuildRun": False}))["total"] == 0
+        assert (await call("list_reception_passage_analyses", {**mine, "withInterpretationBuildRun": True}))["total"] == 1
 
-        notion = await call("get_notion_by_caption", {"caption": new_notion})
+        notion = await call("get_interpretation_by_caption", {"caption": new_notion})
+        assert notion["label"] == "interpretation"
         assert [e["caption"] for e in notion["relationships"]["isReferredBy"]] == [run_caption]
         read = await call("get_reception_passage_analysis_by_caption", {"caption": analysis})
         assert read["receptionPassage"]["caption"] == passage_caption
 
         # a notion where an analysis is expected
         refused = await mcp_session.call_tool(
-            "update_notion_build_run", {"caption": run_caption, "addAnalysisCaptions": [new_notion]}
+            "update_interpretation_build_run", {"caption": run_caption, "addAnalysisCaptions": [new_notion]}
         )
         assert refused.isError
-        twice = await mcp_session.call_tool("create_notion_build_run", {"caption": run_caption})
+        twice = await mcp_session.call_tool("create_interpretation_build_run", {"caption": run_caption})
         assert twice.isError
 
-        runs = await call("list_notion_build_runs", {"limit": 1000})
+        runs = await call("list_interpretation_build_runs", {"limit": 1000})
         mine = {r["caption"]: r for r in runs["runs"]}[run_caption]
-        assert (mine["notionCount"], mine["analysisCount"]) == (2, 1)
+        assert (mine["interpretationCount"], mine["analysisCount"]) == (2, 1)
 
-        await call("delete_notion_build_run_by_caption", {"caption": run_caption})
-        await call("get_notion_by_caption", {"caption": new_notion})
+        await call("delete_interpretation_build_run_by_caption", {"caption": run_caption})
+        await call("get_interpretation_by_caption", {"caption": new_notion})
     finally:
-        await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run_caption})
+        await mcp_session.call_tool("delete_interpretation_build_run_by_caption", {"caption": run_caption})
         for caption in (old_notion, new_notion):
-            await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
         if analysis:
             await mcp_session.call_tool(
                 "delete_reception_passage_analysis_by_caption", {"caption": analysis}
@@ -986,6 +987,46 @@ async def test_notion_build_run_lifecycle(mcp_session):
         await mcp_session.call_tool(
             "delete_reception_passage_by_caption", {"caption": passage_caption}
         )
+
+
+@pytest.mark.anyio
+async def test_interpretation_edges(mcp_session):
+    timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    passage = f"test_interp_PASSAGE_{timestamp}"
+    interp = f"Jn 1:23: test interpretation {timestamp} (AI)"
+    idea = f"test_interp_IDEA_{timestamp}"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    await call("create_reception_passage", {"caption": passage})
+    analysis = None
+    try:
+        analysis = (await call("create_reception_passage_analysis", {
+            "passageCaption": passage, "analyst": "human:test",
+            "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
+        }))["caption"]
+        await call("create_interpretation", {
+            "caption": interp, "description": "Claim: x",
+            "relationships": {"refersTo": ["Jn 1:23", analysis]},
+        })
+        await call("update_interpretation", {"caption": interp, "properties": {"description": "Claim: y"}})
+        await call("create_notion", {"caption": idea, "relationships": {"isSupportedBy": [interp]}})
+        read = await call("get_interpretation_by_caption", {"caption": interp})
+        assert read["label"] == "interpretation" and read["description"] == "Claim: y"
+        assert sorted(e["caption"] for e in read["relationships"]["refersTo"]) == sorted(["Jn 1:23", analysis])
+        assert [e["caption"] for e in read["relationships"]["supports"]] == [idea]
+        found = await mcp_session.call_tool("list_interpretations", {"searchText": f"test interpretation {timestamp}"})
+        assert [v["caption"] for v in found.structuredContent["result"]] == [interp]
+        assert (await mcp_session.call_tool("get_notion_by_caption", {"caption": interp})).isError
+    finally:
+        await mcp_session.call_tool("delete_notion_by_caption", {"caption": idea})
+        await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": interp})
+        if analysis:
+            await mcp_session.call_tool("delete_reception_passage_analysis_by_caption", {"caption": analysis})
+        await mcp_session.call_tool("delete_reception_passage_by_caption", {"caption": passage})
 
 
 @pytest.mark.anyio

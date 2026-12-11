@@ -59,8 +59,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - contains
             - isContainedIn
 
-            Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, persons, or receptionPassageAnalyses
-            (e.g. `isSupportedBy` / `isChallengedBy` an analysis whose passage holds or rejects the notion, `isReferredBy` one that only reports it).
+            Each relationship should map to a list of captions of existing notions, interpretations, verses, notionGroups, scholarlyWorks, verseGroups, persons, or receptionPassageAnalyses.
+            A notion is an idea not bound to a verse: it `isSupportedBy` / `isChallengedBy` the interpretations
+            (readings of a verse) it rests on or that go against it.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -88,6 +89,86 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 raise ValueError("Use change_caption to rename a notion")
             g = get_g(ctx)
             return update_vertex_properties_by_caption(g, "notion", caption, properties)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def create_interpretation(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+        """
+            Create an interpretation: one reading of a verse or a group of verses, what church
+            writers read into those words, whoever holds it. Writers who read the verse alike
+            share one interpretation. A notion, by contrast, is an idea not bound to a verse.
+
+            Caption: `<verse caption>: <claim>`, without the names of those who hold it
+            (theo-research marks the ones it makes with ` (AI)`).
+            `description` is optional: `Claim:` / `Includes:` / `Not:` lines, so that one can
+            decide whether a new meaning belongs to it. Change it later with `update_interpretation`.
+
+            Relationships (`relationships` maps each to a list of captions of existing vertices):
+            - refersTo — the verse or verseGroup it interprets; and a receptionPassageAnalysis
+              whose author only reports it, neither holding nor rejecting it
+            - isSupportedBy — an analysis whose author holds it (own or accepted); the person
+              who holds it
+            - isChallengedBy — an analysis whose author rejects it
+            - supports / challenges — a notion (an idea) it supports or challenges; the notion's
+              own edge is then `isSupportedBy` / `isChallengedBy` the interpretation
+            - isReferredBy — e.g. an interpretationBuildRun
+        """
+        try:
+            edges_in = filter_backward_relationships(relationships or {})
+            edges_in = reverse_backward_relationship_keys(edges_in)
+            edges_out = filter_direct_relationships(relationships or {})
+            g = get_g(ctx)
+            props: dict[str, Any] = {"caption": caption}
+            if description is not None:
+                props["description"] = description
+            return create_vertex_and_connect_by_captions(g, "interpretation", props, edges_out, edges_in)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def update_interpretation(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+        """
+            Update an interpretation, found by caption: only `description` can be passed.
+            Use `change_caption` to rename it, and the relationship tools to change its edges.
+        """
+        try:
+            if "caption" in properties:
+                raise ValueError("Use change_caption to rename an interpretation")
+            g = get_g(ctx)
+            return update_vertex_properties_by_caption(g, "interpretation", caption, properties)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_interpretation_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
+        """
+        Get an interpretation by caption, with all its relationships: the verse it
+        `refersTo`, the analyses and persons that support, challenge or only report it,
+        the notions it supports, the runs that made it (`isReferredBy`).
+        """
+        try:
+            g = get_g(ctx)
+            return read_vertex_with_edges(g, get_unique_vertex_id_by_caption(g, caption, "interpretation"))
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_interpretation_by_caption(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
+        """Delete an interpretation by caption, with its edges."""
+        try:
+            g = get_g(ctx)
+            return delete_vertex_by_id(g, get_unique_vertex_id_by_caption(g, caption, "interpretation"))
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def list_interpretations(ctx: Context[ServerSession, AppContext], searchText: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Search interpretations by caption substring (case-sensitive); a verse caption
+        followed by a colon, e.g. `Jn 1:23:`, gives that verse's interpretations."""
+        try:
+            g = get_g(ctx)
+            return search_vertices(g, ["interpretation"], searchText, limit)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1432,7 +1513,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         includeVerseGroups: bool = True,
         excludeVerseCaptions: list[str] | None = None,
         latestOnly: bool = False,
-        withNotionBuildRun: bool | None = None,
+        withInterpretationBuildRun: bool | None = None,
     ) -> dict[str, Any]:
         """
         List reception passage analyses, newest first: `offset` skipped, at most
@@ -1450,8 +1531,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
           one of these verses or verse groups (exact captions), e.g. `["Jn"]` for
           references to the whole Gospel
         - latestOnly — of the matching analyses of each passage, only the newest
-        - withNotionBuildRun — true: only analyses some notionBuildRun analyzes;
-          false: only those no notionBuildRun has gone through yet (with
+        - withInterpretationBuildRun — true: only analyses some interpretationBuildRun analyzes;
+          false: only those no interpretationBuildRun has gone through yet (with
           latestOnly, applied to the newest analysis of each passage)
         - runCaption — only the analyses of that receptionPassageAnalysisRun
         - analyst — substring of the analyst, e.g. "human:" or "model=claude-opus-5-5"
@@ -1468,7 +1549,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             return gremlin_helpers.list_reception_passage_analyses(
                 g, passageCaption, analyst, classificationVersion, offset, limit, withFailures,
                 runCaption, reviewStatus, startVerseCaption, endVerseCaption,
-                includeVerseGroups, excludeVerseCaptions, latestOnly, withNotionBuildRun,
+                includeVerseGroups, excludeVerseCaptions, latestOnly, withInterpretationBuildRun,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1595,23 +1676,23 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_notion_build_run(
+    def create_interpretation_build_run(
         ctx: Context[ServerSession, AppContext],
         caption: str | None = None,
         startedAt: str | None = None,
         properties: dict[str, Any] | None = None,
-        notionCaptions: list[str] | None = None,
+        interpretationCaptions: list[str] | None = None,
         analysisCaptions: list[str] | None = None,
     ) -> dict[str, Any]:
         """
-        Create a notionBuildRun: one batch run that puts the meanings of analyses
-        (their `referenceExegesis`) into notions, as theo-research's build_notions.py does.
+        Create an interpretationBuildRun: one batch run that puts the meanings of analyses
+        (their `referenceExegesis`) into interpretations, as theo-research's build_interpretations.py does.
 
-        - caption — default "Notion build run <startedAt>"; must be new
+        - caption — default "Interpretation build run <startedAt>"; must be new
         - startedAt — ISO 8601 with a time zone; default: now
-        - notionCaptions — notions the run made or gave more meanings:
-          run -`refersTo`-> notion (how many of each: `notionsCreated`,
-          `notionsExtended`)
+        - interpretationCaptions — interpretations the run made or gave more meanings:
+          run -`refersTo`-> interpretation (how many of each: `interpretationsCreated`,
+          `interpretationsExtended`)
         - analysisCaptions — receptionPassageAnalyses whose meanings the run placed:
           run -`analyzes`-> analysis
         - properties, all optional:
@@ -1620,9 +1701,10 @@ def register_graph_tools(mcp: FastMCP) -> None:
           - analyst — as in the analyses
           - selectionCriteria — which meanings were taken (a verse, a range), free text
           - meaningsSelected — the meanings the criteria gave that were not placed yet
-          - meaningsPlaced, meaningsWithdrawn (taken out of their notions because
+          - meaningsPlaced, meaningsWithdrawn (taken out of their interpretations because
             their passage was analyzed again), callsMade (model calls)
-          - notionsCreated, notionsExtended — of the notions it refers to
+          - interpretationsCreated, interpretationsExtended — of the interpretations it refers to
+          - personsCreated — persons the run added as the holders of reported readings
           - durationSeconds — wall clock of the whole run
           - costUsd, tokensInput, tokensCacheWrite5m, tokensCacheWrite1h,
             tokensCacheRead, tokensOutput — of the whole run
@@ -1631,83 +1713,83 @@ def register_graph_tools(mcp: FastMCP) -> None:
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.create_notion_build_run(
+            return gremlin_helpers.create_interpretation_build_run(
                 g, caption, startedAt, properties,
-                {"refersTo": notionCaptions, "analyzes": analysisCaptions},
+                {"refersTo": interpretationCaptions, "analyzes": analysisCaptions},
             )
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def get_notion_build_run_by_caption(
+    def get_interpretation_build_run_by_caption(
         ctx: Context[ServerSession, AppContext],
         caption: str
     ) -> dict[str, Any]:
         """
-        Get a notion build run by caption, with the captions of its `notions`
-        (`refersTo`) and `analyses` (`analyzes`) and their counts. Read from a notion,
+        Get an interpretation build run by caption, with the captions of its `interpretations`
+        (`refersTo`) and `analyses` (`analyzes`) and their counts. Read from an interpretation,
         the run is among `isReferredBy`; from an analysis, `isAnalyzedBy`.
         """
         try:
             g = get_g(ctx)
-            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.NOTION_RUN_LABEL)
-            return gremlin_helpers.read_notion_build_run(g, id)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.INTERPRETATION_RUN_LABEL)
+            return gremlin_helpers.read_interpretation_build_run(g, id)
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def update_notion_build_run(
+    def update_interpretation_build_run(
         ctx: Context[ServerSession, AppContext],
         caption: str,
         properties: dict[str, Any] | None = None,
         newCaption: str | None = None,
         startedAt: str | None = None,
-        addNotionCaptions: list[str] | None = None,
+        addInterpretationCaptions: list[str] | None = None,
         addAnalysisCaptions: list[str] | None = None,
     ) -> dict[str, Any]:
         """
-        Change a notion build run, found by caption. Only what is passed changes; a
+        Change an interpretation build run, found by caption. Only what is passed changes; a
         null or empty value in `properties` clears it. The properties are those of
-        `create_notion_build_run`; a text such as `comments` is replaced, not
-        appended to. `addNotionCaptions` / `addAnalysisCaptions` add edges (one
+        `create_interpretation_build_run`; a text such as `comments` is replaced, not
+        appended to. `addInterpretationCaptions` / `addAnalysisCaptions` add edges (one
         already there is kept); to take one back, use `delete_relationship` with
         `refersTo` or `analyzes`.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.update_notion_build_run(
+            return gremlin_helpers.update_interpretation_build_run(
                 g, caption, properties, newCaption, startedAt,
-                {"refersTo": addNotionCaptions, "analyzes": addAnalysisCaptions},
+                {"refersTo": addInterpretationCaptions, "analyzes": addAnalysisCaptions},
             )
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def list_notion_build_runs(
+    def list_interpretation_build_runs(
         ctx: Context[ServerSession, AppContext],
         offset: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
         """
-        List notion build runs, newest first, each with `notionCount` and
+        List interpretation build runs, newest first, each with `interpretationCount` and
         `analysisCount`: `offset` skipped, at most `limit` returned; `total` counts
         all runs.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.list_notion_build_runs(g, offset, limit)
+            return gremlin_helpers.list_interpretation_build_runs(g, offset, limit)
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def delete_notion_build_run_by_caption(
+    def delete_interpretation_build_run_by_caption(
         ctx: Context[ServerSession, AppContext],
         caption: str
     ) -> dict[str, Any]:
-        """Delete a notion build run by caption. Its notions and analyses stay."""
+        """Delete an interpretation build run by caption. Its interpretations and analyses stay."""
         try:
             g = get_g(ctx)
-            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.NOTION_RUN_LABEL)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.INTERPRETATION_RUN_LABEL)
             return delete_vertex_by_id(g, id)
         except Exception:
             raise ToolError(traceback.format_exc())
