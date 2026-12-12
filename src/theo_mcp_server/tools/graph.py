@@ -676,7 +676,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         ctx: Context[ServerSession, AppContext],
         relationships: list[dict[str, str]]) -> list[dict[str, Any]]:
         """Create multiple relationships. Each relationship should be a dict with keys: relationship, sourceCaption, targetCaption,
-        and optionally `reason` (supports / challenges only: why the source supports or challenges the target)."""
+        and optionally `reason` (why the edge is there; only on supports / challenges edges and on an
+        interpretation's refersTo to a receptionPassageAnalysis)."""
         results = []
         try:
             g = get_g(ctx)
@@ -698,7 +699,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         reason: str | None = None,
     ) -> dict[str, Any]:
         """Create a relationship of type `relationship` going from a vertex with `sourceCaption` to a vertex with `targetCaption.
-        `reason` (supports / challenges only) says why the source supports or challenges the target."""
+        `reason` says why the edge is there; only on supports / challenges edges and on an
+        interpretation's refersTo to a receptionPassageAnalysis."""
         try:
             g = get_g(ctx)
             source = get_unique_vertex_by_caption(g, sourceCaption)
@@ -711,9 +713,10 @@ def register_graph_tools(mcp: FastMCP) -> None:
     def set_relationship_reasons(
         ctx: Context[ServerSession, AppContext],
         relationships: list[dict[str, str]]) -> dict[str, Any]:
-        """Store the `reason` on existing supports / challenges edges: why an interpretation supports or
-        challenges a notion. Each item is a dict with keys relationship (`isSupportedBy` or `isChallengedBy`,
-        from the notion; or `supports` / `challenges`, from the interpretation), sourceCaption,
+        """Store the `reason` on existing edges: why an interpretation supports or challenges a notion,
+        or why an analysis supports, challenges or only reports an interpretation. Each item is a dict
+        with keys relationship (`isSupportedBy` / `isChallengedBy` / `supports` / `challenges`, or
+        `refersTo` from an interpretation to a receptionPassageAnalysis), sourceCaption,
         targetCaption (the two ends, as the relationship reads) and reason. Every edge is
         checked first (it must exist exactly once); nothing is changed when one fails."""
         try:

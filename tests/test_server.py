@@ -1760,6 +1760,42 @@ async def test_relationship_reasons(mcp_session):
 
 
 @pytest.mark.anyio
+async def test_reason_on_reported_reading(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    i1, i2 = f"test_reported_I1_{ts}", f"test_reported_I2_{ts}"
+    passage, analysis = f"test_reported_P_{ts}", None
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    try:
+        for caption in (i1, i2):
+            await call("create_interpretation", {"caption": caption})
+        await call("create_reception_passage", {"caption": passage})
+        analysis = (await call("create_reception_passage_analysis", {
+            "passageCaption": passage, "analyst": "human:test", "classificationVersion": "0.4",
+            "analyzedAt": "2026-12-03T10:00:00Z"}))["caption"]
+        await call("create_relationship", {"relationship": "refersTo", "sourceCaption": i1,
+                                           "targetCaption": analysis, "reason": "only reports it"})
+        await call("set_relationship_reasons", {"relationships": [
+            {"relationship": "refersTo", "sourceCaption": i1, "targetCaption": analysis, "reason": "reports it"}]})
+        read = await call("get_interpretation_by_caption", {"caption": i1})
+        assert [(r["relationship"], r["otherCaption"], r["reason"]) for r in read["reasons"]] == [
+            ("refersTo", analysis, "reports it")]
+        # not on any other refersTo
+        bad = await mcp_session.call_tool("create_relationship", {
+            "relationship": "refersTo", "sourceCaption": i1, "targetCaption": i2, "reason": "x"})
+        assert bad.isError
+    finally:
+        await mcp_session.call_tool("delete_reception_passage_analysis_by_caption", {"caption": analysis})
+        await mcp_session.call_tool("delete_reception_passage_by_caption", {"caption": passage})
+        for caption in (i1, i2):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
 async def test_notion_run_analysis_hash(mcp_session):
     ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     i1, i2 = f"Jn 1:22: test_hash1 {ts}", f"Jn 1:23: test_hash2 {ts}"

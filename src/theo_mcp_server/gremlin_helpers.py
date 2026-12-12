@@ -394,12 +394,19 @@ def get_vertex_by_id(g: GraphTraversalSource, id: int) -> dict[str, Any]:
 EDGE_REASON_LABELS = ("isSupportedBy", "isChallengedBy", "supports", "challenges")
 
 
-def check_edge_reason(edge_label: str, reason: Any) -> str:
-    """`reason` says why an interpretation supports or challenges a notion: only those edges carry it."""
+def check_edge_reason(edge_label: str, reason: Any, source_label: str | None = None,
+                      target_label: str | None = None) -> str:
+    """`reason` says why an edge is there: on supports / challenges edges, and on the refersTo from
+    an interpretation to an analysis that only reports the reading."""
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError("reason must be a non-empty string")
-    if normalize_edge_label(edge_label) not in EDGE_REASON_LABELS:
-        raise ValueError(f"reason belongs on a supports / challenges edge, not on {edge_label}")
+    label = normalize_edge_label(edge_label)
+    reported = (label == "refersTo" and source_label == "interpretation"
+                and target_label == "receptionPassageAnalysis")
+    if label not in EDGE_REASON_LABELS and not reported:
+        raise ValueError(
+            "reason belongs on a supports / challenges edge, or on an interpretation's refersTo "
+            f"to a receptionPassageAnalysis, not on {edge_label}")
     return reason.strip()
 
 
@@ -407,13 +414,12 @@ def create_edge(
     g: GraphTraversalSource, edge_label: str, source_vertex_id: int, target_vertex_id: int,
     reason: str | None = None,
 ) -> dict[str, Any]:
-    """Connect two existing vertices with an edge; `reason` (supports / challenges only) is kept on it."""
+    """Connect two existing vertices with an edge; `reason` (see check_edge_reason) is kept on it."""
     e = normalize_edge_label(edge_label)
-    if reason is not None:
-        reason = check_edge_reason(e, reason)
-
     source = get_vertex_by_id(g, source_vertex_id)
     target = get_vertex_by_id(g, target_vertex_id)
+    if reason is not None:
+        reason = check_edge_reason(e, reason, source.get("label"), target.get("label"))
 
     t = g.V(source_vertex_id).as_("a") \
         .V(target_vertex_id).as_("b") \
@@ -2579,7 +2585,7 @@ def list_notion_build_runs(g: GraphTraversalSource, offset: int = 0, limit: int 
 
 
 def set_relationship_reasons(g: GraphTraversalSource, items: list[dict[str, str]]) -> dict[str, Any]:
-    """Store `reason` on existing supports / challenges edges.
+    """Store `reason` on existing edges that may carry one (see check_edge_reason).
 
     Each item: relationship, sourceCaption, targetCaption, reason (as `create_relationships`).
     Checked all together first: every edge must exist exactly once. Edges that already
@@ -2588,9 +2594,9 @@ def set_relationship_reasons(g: GraphTraversalSource, items: list[dict[str, str]
     plan = []
     for item in items:
         label = normalize_edge_label(item["relationship"])
-        reason = check_edge_reason(label, item["reason"])
         source = get_unique_vertex_by_caption(g, item["sourceCaption"])
         target = get_unique_vertex_by_caption(g, item["targetCaption"])
+        reason = check_edge_reason(label, item["reason"], source.get("label"), target.get("label"))
 
         def edge(src=source["internal_id"], tgt=target["internal_id"], lbl=label):
             # edges are never fetched (they do not deserialize): they are addressed by their ends
