@@ -280,6 +280,8 @@ NOTION_BUILD_RUN_PROPS: set[str] = {
     "notionsDeleted",
     "groupsCreated",
     "groupsDeleted",
+    "referencesAdded",
+    "referencesRemoved",
     "callsMade",
     "durationSeconds",
     "costUsd",

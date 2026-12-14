@@ -38,7 +38,8 @@ INT_PROPS: dict[str, tuple[str, ...]] = {
     "notionBuildRun": (
         "interpretationsSelected", "interpretationsLinked", "interpretationsWithoutNotion",
         "notionsCreated", "notionsLinked", "notionsMerged", "notionsSplit", "notionsRewritten",
-        "notionsDeleted", "groupsCreated", "groupsDeleted", "callsMade",
+        "notionsDeleted", "groupsCreated", "groupsDeleted", "referencesAdded", "referencesRemoved",
+        "callsMade",
         "tokensInput", "tokensCacheWrite5m", "tokensCacheWrite1h", "tokensCacheRead",
         "tokensOutput",
     ),

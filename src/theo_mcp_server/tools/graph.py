@@ -300,7 +300,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
         - createdByRun — true: only the notions a notionBuildRun created (the machine-made
           ones, which a script may change); false: only the others, made by hand
         - includeDescription — add `description`
-        - includeGroup — add `groups`, the captions of the notion groups containing it
+        - includeGroup — add `groups`, the captions of the notion groups containing it (one: the
+          notion's main group), and `referencedBy`: the groups that only refer to it
+          (`notionGroup -refersTo-> notion`, any number), each {caption, reason}
         - includeCounts — add `supportingCount` / `challengingCount`, the interpretations
           it isSupportedBy / isChallengedBy
         - includeRuns — add `runs`: caption of each notionBuildRun referring to it, and the role
@@ -719,8 +721,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         relationships: list[dict[str, str]],
         correction: dict[str, str] | None = None) -> list[dict[str, Any]]:
         """Create multiple relationships. Each relationship should be a dict with keys: relationship, sourceCaption, targetCaption,
-        and optionally `reason` (why the edge is there; only on supports / challenges edges and on an
-        interpretation's refersTo to a receptionPassageAnalysis).
+        and optionally `reason` (why the edge is there; only on supports / challenges edges, on an
+        interpretation's refersTo to a receptionPassageAnalysis and on a notionGroup's refersTo to a notion).
 
         `correction` — {by, description}, only when this change fixes an error: it is then
           journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
@@ -752,8 +754,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Create a relationship of type `relationship` going from a vertex with `sourceCaption` to a vertex with `targetCaption.
-        `reason` says why the edge is there; only on supports / challenges edges and on an
-        interpretation's refersTo to a receptionPassageAnalysis.
+        `reason` says why the edge is there; only on supports / challenges edges, on an
+        interpretation's refersTo to a receptionPassageAnalysis and on a notionGroup's refersTo to a notion.
 
         `correction` — {by, description}, only when this change fixes an error: it is then
           journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
@@ -2144,6 +2146,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
           - interpretationsSelected, interpretationsLinked, interpretationsWithoutNotion
           - notionsCreated, notionsLinked, notionsMerged, notionsSplit, notionsRewritten,
             notionsDeleted, groupsCreated, groupsDeleted, callsMade
+          - referencesAdded, referencesRemoved — `notionGroup -refersTo-> notion` edges the run
+            made or withdrew (a group that refers to a notion it does not contain)
           - durationSeconds, costUsd, tokensInput, tokensCacheWrite5m,
             tokensCacheWrite1h, tokensCacheRead, tokensOutput
           - comments, problems

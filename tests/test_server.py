@@ -1842,7 +1842,7 @@ async def test_notion_run_analysis_hash(mcp_session):
 async def test_notion_build_run_lifecycle(mcp_session):
     ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     made, by_hand = f"test_nb_MADE_{ts}", f"test_nb_HAND_{ts}"
-    group = f"test_nb_GROUP_{ts}"
+    group, other = f"test_nb_GROUP_{ts}", f"test_nb_OTHER_{ts}"
     # created in the reverse of the verses' order
     later, earlier = f"Jn 1:23: test_nb {ts}", f"Jn 1:22: test_nb {ts}"
     run = f"test_nb_RUN_{ts}"
@@ -1863,6 +1863,9 @@ async def test_notion_build_run_lifecycle(mcp_session):
                                      "relationships": {"isSupportedBy": [later]}})
         await call("create_notion", {"caption": by_hand})
         await call("create_notion_group", {"caption": group, "relationships": {"contains": [made]}})
+        await call("create_notion_group", {"caption": other})
+        await call("create_relationships", {"relationships": [
+            {"relationship": "refersTo", "sourceCaption": other, "targetCaption": made, "reason": "an example"}]})
 
         assert await interpretations() == [earlier, later]
         assert await interpretations(offset=1) == [later]
@@ -1889,6 +1892,7 @@ async def test_notion_build_run_lifecycle(mcp_session):
         assert listed["total"] == 1
         notion = listed["notions"][0]
         assert (notion["caption"], notion["description"], notion["groups"]) == (made, "d", [group])
+        assert notion["referencedBy"] == [{"caption": other, "reason": "an example"}]
         assert (notion["supportingCount"], notion["challengingCount"]) == (1, 0)
         assert notion["runs"] == [{"caption": run, "role": "created"}]
         others = await call("list_notions", {"searchText": ts, "createdByRun": False})
@@ -1926,7 +1930,8 @@ async def test_notion_build_run_lifecycle(mcp_session):
         await mcp_session.call_tool("delete_notion_build_run_by_caption", {"caption": run})
         for caption in (made, by_hand):
             await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
-        await mcp_session.call_tool("delete_notion_group_by_caption", {"caption": group})
+        for c in (group, other):
+            await mcp_session.call_tool("delete_notion_group_by_caption", {"caption": c})
         for caption in (later, earlier):
             await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
 

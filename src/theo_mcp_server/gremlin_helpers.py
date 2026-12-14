@@ -405,17 +405,19 @@ EDGE_REASON_LABELS = ("isSupportedBy", "isChallengedBy", "supports", "challenges
 
 def check_edge_reason(edge_label: str, reason: Any, source_label: str | None = None,
                       target_label: str | None = None) -> str:
-    """`reason` says why an edge is there: on supports / challenges edges, and on the refersTo from
-    an interpretation to an analysis that only reports the reading."""
+    """`reason` says why an edge is there: on supports / challenges edges, on the refersTo from
+    an interpretation to an analysis that only reports the reading, and on the refersTo from a
+    notionGroup to a notion it does not contain (why the notion matters to the group)."""
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError("reason must be a non-empty string")
     label = normalize_edge_label(edge_label)
     reported = (label == "refersTo" and source_label == "interpretation"
                 and target_label == "receptionPassageAnalysis")
-    if label not in EDGE_REASON_LABELS and not reported:
+    referenced = label == "refersTo" and source_label == "notionGroup" and target_label == "notion"
+    if label not in EDGE_REASON_LABELS and not (reported or referenced):
         raise ValueError(
-            "reason belongs on a supports / challenges edge, or on an interpretation's refersTo "
-            f"to a receptionPassageAnalysis, not on {edge_label}")
+            "reason belongs on a supports / challenges edge, on an interpretation's refersTo "
+            f"to a receptionPassageAnalysis or on a notionGroup's refersTo to a notion, not on {edge_label}")
     return reason.strip()
 
 
@@ -2342,6 +2344,13 @@ def list_notions(
             __.in_("contains").has("type", "notionGroup")
             .coalesce(__.values("caption"), __.constant("")).fold()
         )
+        columns["referencedBy"] = (
+            __.inE("refersTo").where(__.outV().has("type", "notionGroup"))
+            .project("caption", "reason")
+            .by(__.outV().coalesce(__.values("caption"), __.constant("")))
+            .by(__.coalesce(__.values("reason"), __.constant("")))
+            .fold()
+        )
     if include_counts:
         for key, edge in (("supportingCount", "isSupportedBy"), ("challengingCount", "isChallengedBy")):
             columns[key] = __.out(edge).has("type", "interpretation").dedup().count()
@@ -2458,7 +2467,8 @@ NOTION_RUN_EXTRA_PROPS = tuple(sorted(ALLOWED_PROPS[NOTION_RUN_LABEL] - {"captio
 _NOTION_RUN_COUNTS = (
     "interpretationsSelected", "interpretationsLinked", "interpretationsWithoutNotion",
     "notionsCreated", "notionsLinked", "notionsMerged", "notionsSplit", "notionsRewritten",
-    "notionsDeleted", "groupsCreated", "groupsDeleted", "callsMade", *rc.TOKEN_FIELDS,
+    "notionsDeleted", "groupsCreated", "groupsDeleted", "referencesAdded", "referencesRemoved",
+    "callsMade", *rc.TOKEN_FIELDS,
 )
 
 
