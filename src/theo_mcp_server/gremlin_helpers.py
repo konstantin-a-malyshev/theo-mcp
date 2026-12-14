@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from typing import Any
@@ -12,13 +13,15 @@ from mcp.server.session import ServerSession
 
 from .gremlin_client import AppContext, get_g
 from .schema import (
+    ALLOWED_EDGE_LABELS, CORRECTION_PROPS, CORRECTION_SERVICE_ENDS, CORRECTION_SERVICE_FIELDS,
+    TEST_VERDICTS,
     ALLOWED_PROPS, ANALYSIS_REVIEW_DEFAULT, ANALYSIS_REVIEW_FIELDS, ANALYSIS_REVIEW_STATUSES,
     FAILURE_KINDS, FAILURE_PROPS, LABELS_CANON, NOTION_BUILD_RUN_MODES, NOTION_BUILD_RUN_ROLES,
     RUN_STATUSES,
 )
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
-from .corrections import Journal, created_props, now, quote_journal
+from .corrections import Journal, check_actor, created_props, now, quote_journal
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +56,17 @@ backward_reverse_mapping = {
 read_only_reverse_mapping = {
     "analyzes"      : "isAnalyzedBy",
     "failedOn"      : "failedIn",
+    "tests"         : "isTestedBy",
 }
+
+# Edges that only their own tool makes and that are never changed by hand: a test's link to
+# what it tested (`create_test`). merge_vertices still carries them over to the vertex kept.
+PROTECTED_EDGE_LABELS = ("tests",)
+
+
+def refuse_protected_edge(edge_label: str) -> None:
+    if edge_label in PROTECTED_EDGE_LABELS:
+        raise ValueError(f"A {edge_label} edge is made by its own tool (create_test) and never changed by hand")
 
 def reverse_direct_relationship_keys(data: dict[str, Any]) -> dict[str, Any]:
     reversed_dict = {}
@@ -447,6 +460,7 @@ def create_edge(
     """Connect two existing vertices with an edge; `reason` (see check_edge_reason) is kept on it.
     With a `journal`, the edge is noted at both ends as a correction."""
     e = normalize_edge_label(edge_label)
+    refuse_protected_edge(e)
     source = get_vertex_by_id(g, source_vertex_id)
     target = get_vertex_by_id(g, target_vertex_id)
     if reason is not None:
@@ -2216,6 +2230,7 @@ def move_relationships(
             direction, label = "in", incoming[name]
         else:
             direction, label = "out", normalize_edge_label(name)
+        refuse_protected_edge(label)
         other_id = get_unique_vertex_by_caption(g, item["otherCaption"])["internal_id"]
         if other_id == target_id:
             raise ValueError(f"Would link the target to itself: {name} {item['otherCaption']}")
@@ -2266,6 +2281,7 @@ def delete_relationships(
         missing = {"relationship", "sourceCaption", "targetCaption"} - set(item)
         if missing:
             raise ValueError(f"A relationship needs: {sorted(missing)}")
+        refuse_protected_edge(normalize_edge_label(item["relationship"]))
         resolved.append((
             item,
             normalize_edge_label(item["relationship"]),
@@ -2738,3 +2754,259 @@ def set_relationship_reasons(
     if journal is not None:
         out["corrections"] = journal.write(g)
     return out
+
+
+# --- tests ---------------------------------------------------------------------------------
+# `test -tests-> <any vertex>`: the result of testing one vertex (theo-research, docs/tests.md).
+
+TEST_LABEL = "test"
+TEST_EDGE = "tests"
+_TEST_LIST_KEYS = (
+    "caption", "createdAt", "tester", "testKind", "method", "note", "targetType", "targetCaption",
+    "snapshotHash", "testedFields", "passedFields", "failedFields", "doubtfulFields", "testStatus",
+)
+_TEST_FIELD_LISTS = {"passed": "passedFields", "failed": "failedFields", "doubtful": "doubtfulFields"}
+# Keys of a vertex's value map that are not its properties.
+_NOT_PROPERTIES = ("internal_id", "label", "type")
+
+
+def _one_line(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    value = value.strip()
+    if "\n" in value or "\r" in value:
+        raise ValueError(f"{name} must be one line, got {value!r}")
+    return value
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def vertex_snapshot(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """Everything a vertex holds: its type, caption, properties (the correction journal left out:
+    `correctionCount` dates it) and edges, each named as it reads from the vertex, with the other
+    end's type and caption and the edge's properties. Other tests' edges to it are not its content."""
+    vertex = get_vertex_by_id(g, id)
+    props = {k: v for k, v in vertex.items() if k not in _NOT_PROPERTIES and k != "correctionLog"}
+    edges = []
+    for edge in _vertex_edges(g, id):
+        if edge["direction"] == "in" and edge["label"] == TEST_EDGE:
+            continue
+        view = _edge_view(edge)
+        edges.append({
+            "relationship": view["relationship"],
+            "otherType": edge["otherType"],
+            "otherCaption": edge["otherCaption"],
+            **({"properties": view["properties"]} if "properties" in view else {}),
+        })
+    edges.sort(key=lambda e: (e["relationship"], e["otherType"], e["otherCaption"],
+                              _canonical_json(e.get("properties", {}))))
+    return {"type": vertex.get("type") or vertex.get("label"), "caption": vertex.get("caption", ""),
+            "properties": props, "edges": edges}
+
+
+def snapshot_hash(snapshot: dict[str, Any]) -> str:
+    """sha256 of a snapshot's content: what is left once the service part is out (the correction
+    journal's fields, the type's service fields such as an analysis's review, and the edges from
+    runs and tests), so that a review or a run passing by does not count as a change."""
+    label = snapshot["type"]
+    service = set(CORRECTION_PROPS) | set(CORRECTION_SERVICE_FIELDS.get(label, ()))
+    content = {
+        "type": label,
+        "properties": {k: v for k, v in snapshot["properties"].items() if k not in service},
+        "edges": [e for e in snapshot["edges"] if e["otherType"] not in CORRECTION_SERVICE_ENDS],
+    }
+    return hashlib.sha256(_canonical_json(content).encode("utf-8")).hexdigest()
+
+
+def _edge_names() -> set[str]:
+    return (set(ALLOWED_EDGE_LABELS) | set(direct_reverse_mapping.values())
+            | set(read_only_reverse_mapping.values()))
+
+
+def _normalize_test_results(results: Any, snapshot: dict[str, Any]) -> list[dict[str, str]]:
+    """[{field, verdict, reason}]: each field once; a reason for every failed or doubtful one.
+    A field is a property the target's type may have (or has), or `edges:<name>` with the edge
+    named as it reads from the target."""
+    if not isinstance(results, list) or not results:
+        raise ValueError("results must be a non-empty list of {field, verdict, reason}")
+    label = snapshot["type"]
+    props = set(ALLOWED_PROPS.get(label, ())) | set(CORRECTION_PROPS) | set(snapshot["properties"])
+    edge_names = _edge_names()
+    seen: set[str] = set()
+    out: list[dict[str, str]] = []
+    for item in results:
+        if not isinstance(item, dict) or set(item) - {"field", "verdict", "reason"}:
+            raise ValueError(f"A result is {{field, verdict, reason}}, got {item!r}")
+        field = _one_line(item.get("field"), "field")
+        if field in seen:
+            raise ValueError(f"Field {field!r} is given twice")
+        seen.add(field)
+        if field.startswith("edges:"):
+            if field[len("edges:"):] not in edge_names:
+                raise ValueError(f"Unknown edge in {field!r}. Known: {sorted(edge_names)}")
+        elif field not in props and not (label == ANALYSIS_LABEL and rc.is_dimension_property(field)):
+            raise ValueError(f"{label} has no field {field!r}. Fields: {sorted(props)}, or edges:<name>")
+        verdict = item.get("verdict")
+        if verdict not in TEST_VERDICTS:
+            raise ValueError(f"Invalid verdict {verdict!r} of {field!r}. Must be one of: {list(TEST_VERDICTS)}")
+        reason = item.get("reason")
+        if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError(f"reason of {field!r} must be a non-empty string when given")
+        if verdict != "passed" and reason is None:
+            raise ValueError(f"A {verdict} field needs a reason: {field!r}")
+        out.append({"field": field, "verdict": verdict, **({"reason": reason.strip()} if reason else {})})
+    return out
+
+
+def _test_status(results: list[dict[str, str]]) -> str:
+    verdicts = {r["verdict"] for r in results}
+    return "failed" if "failed" in verdicts else "doubtful" if "doubtful" in verdicts else "passed"
+
+
+def _test_target(g: GraphTraversalSource, test_id: int) -> dict[str, Any] | None:
+    rows = (
+        g.V(test_id).out(TEST_EDGE)
+        .project("internal_id", "type", "caption")
+        .by(T.id)
+        .by(__.coalesce(__.values("type"), __.label()))
+        .by(__.coalesce(__.values("caption"), __.constant("")))
+        .toList()
+    )
+    return rows[0] if rows else None
+
+
+def read_test(g: GraphTraversalSource, id: int) -> dict[str, Any]:
+    """A test with its snapshot and results parsed, its live `target` (None once the target is
+    deleted) and `targetChanged`: whether the target's content differs from the snapshot now."""
+    test = get_vertex_by_id(g, id)
+    for key in ("snapshot", "results"):
+        if isinstance(test.get(key), str):
+            test[key] = json.loads(test[key])
+    target = _test_target(g, id)
+    test["target"] = target
+    test["targetChanged"] = (
+        None if target is None else snapshot_hash(vertex_snapshot(g, target["internal_id"])) != test.get("snapshotHash")
+    )
+    return test
+
+
+def create_test(
+    g: GraphTraversalSource,
+    target_type: str,
+    target_caption: str,
+    test_kind: str,
+    tester: str,
+    results: Any,
+    method: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """Test a vertex: snapshot it as it is now, keep the results, link `test -tests-> target`."""
+    label = normalize_label(target_type)
+    target_id = get_unique_vertex_id_by_caption(g, target_caption, label)
+    kind = _one_line(test_kind, "testKind")
+    actor = check_actor(tester, "tester")
+    snapshot = vertex_snapshot(g, target_id)
+    normalized = _normalize_test_results(results, snapshot)
+
+    created_at = now()
+    caption = f"{target_caption} · {kind} @ {created_at}"
+    if is_vertex_existing_by_caption(g, caption, TEST_LABEL):
+        raise ValueError(f"Vertex already exists: label={TEST_LABEL} caption={caption}")
+    props: dict[str, Any] = {
+        "caption": caption,
+        "tester": actor,
+        "testKind": kind,
+        "targetType": label,
+        "targetCaption": target_caption,
+        "snapshot": _canonical_json(snapshot),
+        "snapshotHash": snapshot_hash(snapshot),
+        "results": json.dumps(normalized, ensure_ascii=False, separators=(",", ":")),
+        "testedFields": ", ".join(r["field"] for r in normalized),
+        "testStatus": _test_status(normalized),
+    }
+    for verdict, key in _TEST_FIELD_LISTS.items():
+        fields = [r["field"] for r in normalized if r["verdict"] == verdict]
+        if fields:
+            props[key] = ", ".join(fields)
+    for key, value in (("method", method), ("note", note)):
+        if value is not None and str(value).strip():
+            props[key] = str(value).strip()
+    props = validate_and_fix_properties(TEST_LABEL, props, require_required=True)
+    props["createdAt"] = created_at
+
+    t = g.addV(TEST_LABEL).property("type", TEST_LABEL)
+    for k, v in props.items():
+        t = t.property(k, v)
+    new_id = t.id_().next()
+    g.V(new_id).as_("a").V(target_id).as_("b").add_e(TEST_EDGE).from_("a").to("b").iterate()
+    return read_test(g, new_id)
+
+
+def list_tests(
+    g: GraphTraversalSource,
+    target_type: str | None = None,
+    target_caption: str | None = None,
+    test_kind: str | None = None,
+    tester: str | None = None,
+    test_status: str | None = None,
+    field: str | None = None,
+    verdict: str | None = None,
+    since: str | None = None,
+    orphaned: bool | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Tests, newest first, without snapshots and results. `target_caption` matches the target's
+    caption now or the one it had when tested (orphans too); `field` keeps the tests that tested
+    it, with `verdict` those that gave it that verdict."""
+    if offset < 0:
+        raise ValueError(f"offset must be >= 0, got {offset}")
+    if limit <= 0:
+        raise ValueError(f"limit must be > 0, got {limit}")
+    if test_status is not None and test_status not in TEST_VERDICTS:
+        raise ValueError(f"Invalid testStatus {test_status!r}. Must be one of: {list(TEST_VERDICTS)}")
+    if verdict is not None:
+        if verdict not in TEST_VERDICTS:
+            raise ValueError(f"Invalid verdict {verdict!r}. Must be one of: {list(TEST_VERDICTS)}")
+        if field is None:
+            raise ValueError("verdict goes with field")
+
+    t = g.V().has("type", TEST_LABEL)
+    if target_type:
+        t = t.has("targetType", normalize_label(target_type))
+    if target_caption:
+        t = t.or_(__.has("targetCaption", target_caption), __.out(TEST_EDGE).has("caption", target_caption))
+    if test_kind:
+        t = t.has("testKind", test_kind.strip())
+    if tester:
+        t = t.has("tester", tester.strip())
+    if test_status:
+        t = t.has("testStatus", test_status)
+    if since:
+        t = t.has("createdAt", P.gte(rc.normalize_moment(since, "since")))
+    if orphaned is True:
+        t = t.not_(__.out(TEST_EDGE))
+    elif orphaned is False:
+        t = t.where(__.out(TEST_EDGE))
+
+    rows = (
+        t.order()
+        .by(__.coalesce(__.values("createdAt"), __.constant("")), Order.desc)
+        .by(T.id, Order.asc)
+        .project("properties", "target")
+        .by(__.valueMap(*_TEST_LIST_KEYS))
+        .by(__.out(TEST_EDGE).coalesce(__.values("caption"), __.constant("")).fold())
+        .toList()
+    )
+    tests = []
+    for row in rows:
+        item = flatten_value_map(row["properties"])
+        if field is not None:
+            key = _TEST_FIELD_LISTS[verdict] if verdict else "testedFields"
+            if field not in (item.get(key) or "").split(", "):
+                continue
+        item["target"] = row["target"][0] if row["target"] else None
+        tests.append(item)
+    return {"total": len(tests), "offset": offset, "limit": limit, "tests": tests[offset:offset + limit]}

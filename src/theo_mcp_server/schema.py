@@ -25,6 +25,7 @@ LABELS_CANON: dict[str, str] = {
     "interpretationBuildRun": "interpretationBuildRun",
     "notionbuildrun": "notionBuildRun",
     "notionBuildRun": "notionBuildRun",
+    "test": "test",
 }
 
 # Edge labels allowed by your schema (support both spellings where schema differed)
@@ -38,6 +39,7 @@ ALLOWED_EDGE_LABELS: set[str] = {
     "writtenBy",
     "analyzes",
     "failedOn",
+    "tests",
 }
 
 # A pre-critical work that receives Scripture (patristic, rabbinic, medieval …).
@@ -315,6 +317,32 @@ ANALYSIS_REVIEW_STATUSES: tuple[str, ...] = ("unreviewed", "accepted", "rejected
 ANALYSIS_REVIEW_DEFAULT = "unreviewed"
 ANALYSIS_REVIEW_FIELDS: tuple[str, ...] = ("reviewer", "reviewedAt", "reviewNote")
 
+# The result of testing one vertex: `test -tests-> <any vertex>` (theo-research, `docs/tests.md`).
+# The edge is made by `create_test` alone and never changed: it drops with its target, and the
+# test, orphaned, keeps `targetType`, `targetCaption` and the snapshot. A test is a record of what
+# happened, like a run: not correctable, never updated. The server writes `createdAt`, the
+# snapshot of the target and its hash, and derives the field lists and `testStatus` from
+# `results`; the caller gives the rest.
+TEST_PROPS: set[str] = {
+    "caption",          # `<targetCaption> · <testKind> @ <createdAt>`
+    "createdAt",        # ISO 8601 UTC, set by the server
+    "tester",           # actor: user:<login>, script:<script>@<run caption>, claude:<model>
+    "testKind",         # which test case: a free name, one line
+    "method",           # how it was tested (skill, commit, model, effort), free text
+    "note",             # the tester's general remark
+    "targetType",       # the target's type and caption at the time of the test
+    "targetCaption",
+    "snapshot",         # JSON: the target's properties and edges at the time of the test
+    "snapshotHash",     # sha256 of the target's content (service fields and edges left out)
+    "results",          # JSON: [{field, verdict, reason}], verdict one of TEST_VERDICTS
+    "testedFields",     # ", "-joined, derived from results, in their order
+    "passedFields",
+    "failedFields",
+    "doubtfulFields",
+    "testStatus",       # one of TEST_VERDICTS: failed if any failed, else doubtful if any, else passed
+}
+TEST_VERDICTS: tuple[str, ...] = ("passed", "failed", "doubtful")
+
 # Values of `runStatus`.
 RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")
 
@@ -333,6 +361,7 @@ ALLOWED_PROPS: dict[str, set[str]] = {
     "receptionPassageAnalysisRun": RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS,
     "interpretationBuildRun": INTERPRETATION_BUILD_RUN_PROPS,
     "notionBuildRun": NOTION_BUILD_RUN_PROPS,
+    "test": TEST_PROPS,
 }
 
 REQUIRED_PROPS: dict[str, set[str]] = {
@@ -350,6 +379,8 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "receptionPassageAnalysisRun": {"caption", "startedAt"},
     "interpretationBuildRun": {"caption", "startedAt"},
     "notionBuildRun": {"caption", "startedAt"},
+    "test": {"caption", "tester", "testKind", "targetType", "targetCaption", "snapshot",
+             "snapshotHash", "results", "testedFields", "testStatus"},
 }
 
 # The logical levels of a biblIndex locus, in the order `locusStart` joins them.
@@ -389,7 +420,8 @@ CORRECTION_SERVICE_FIELDS: dict[str, frozenset[str]] = {
         "reviewStatus", "reviewer", "reviewedAt", "reviewNote", "failedDimensions",
     }),
 }
-# Vertex types whose edges to a correctable vertex are service: a run's record of its work.
+# Vertex types whose edges to a correctable vertex are service: a run's record of its work, a
+# test's of what it tested.
 CORRECTION_SERVICE_ENDS: frozenset[str] = frozenset({
-    "receptionPassageAnalysisRun", "interpretationBuildRun", "notionBuildRun",
+    "receptionPassageAnalysisRun", "interpretationBuildRun", "notionBuildRun", "test",
 })

@@ -2240,6 +2240,117 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
+    def create_test(
+        ctx: Context[ServerSession, AppContext],
+        targetType: str,
+        targetCaption: str,
+        testKind: str,
+        tester: str,
+        results: list[dict[str, str]],
+        method: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Record the result of testing a vertex of any type: a `test` vertex linked
+        test -`tests`-> target (read from the target: `isTestedBy`). Design: theo-research
+        docs/tests.md. A test is never changed afterwards; a wrong one is deleted and made anew.
+
+        - targetType, targetCaption — the vertex tested (any type)
+        - testKind — which test case, a free name on one line (e.g. `interpretation-claim`);
+          one vertex may be tested by many kinds, and by one kind many times
+        - tester — who tested: user:<login>, script:<script>@<run caption> or claude:<model>
+        - results — one item per tested field, each field once:
+          {field, verdict, reason}; verdict passed, failed or doubtful; `reason` required for
+          failed and doubtful, optional for passed. A field is a property of the target's type
+          by its name (`caption`, `description`, …) or its edges of one kind as
+          `edges:<name as read from the target>` (`edges:isSupportedBy`), always as a whole
+        - method — optional: how it was tested (skill@commit, model, effort), free text
+        - note — optional: a general remark
+
+        The server sets `createdAt`, the caption `<targetCaption> · <testKind> @ <createdAt>`,
+        `snapshot` (the target's properties and edges now, JSON) and `snapshotHash`, and derives
+        `testedFields`, `passedFields`, `failedFields`, `doubtfulFields` (", "-joined) and
+        `testStatus` (failed if any field failed, else doubtful if any, else passed).
+        If the target is deleted later the test stays, orphaned, with its snapshot.
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.create_test(
+                g, targetType, targetCaption, testKind, tester, results, method, note,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def get_test_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """
+        Get a test by caption, with `snapshot` and `results` parsed, `target` (the live vertex:
+        internal_id, type, caption; null once deleted) and `targetChanged`: whether the
+        target's content differs from the snapshot now (null for an orphan). Reviews, runs and
+        other tests passing by do not count as a change.
+        """
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.TEST_LABEL)
+            return gremlin_helpers.read_test(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def list_tests(
+        ctx: Context[ServerSession, AppContext],
+        targetType: str | None = None,
+        targetCaption: str | None = None,
+        testKind: str | None = None,
+        tester: str | None = None,
+        testStatus: str | None = None,
+        field: str | None = None,
+        verdict: str | None = None,
+        since: str | None = None,
+        orphaned: bool | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """
+        List tests, newest first, without snapshots and results (get_test_by_caption has them);
+        each with `target`, the live target's caption (null for an orphan). `total` counts all
+        that match.
+
+        - targetType, targetCaption — tests of a vertex: the caption it has now or had when
+          tested
+        - testKind, tester — exact
+        - testStatus — passed, failed or doubtful
+        - field — only tests that tested this field; with `verdict`, those that gave it that
+          verdict (e.g. field=description, verdict=failed)
+        - since — ISO 8601 with a time zone: created at or after it
+        - orphaned — true: only tests whose target was deleted; false: only those it still has
+        """
+        try:
+            g = get_g(ctx)
+            return gremlin_helpers.list_tests(
+                g, targetType, targetCaption, testKind, tester, testStatus, field, verdict,
+                since, orphaned, offset, limit,
+            )
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
+    def delete_test_by_caption(
+        ctx: Context[ServerSession, AppContext],
+        caption: str
+    ) -> dict[str, Any]:
+        """Delete a test by caption. The vertex it tested stays."""
+        try:
+            g = get_g(ctx)
+            id = get_unique_vertex_id_by_caption(g, caption, gremlin_helpers.TEST_LABEL)
+            return delete_vertex_by_id(g, id)
+        except Exception:
+            raise ToolError(traceback.format_exc())
+
+    @mcp.tool()
     def move_notion_to_group(
         ctx: Context[ServerSession, AppContext],
         notionCaption: str,

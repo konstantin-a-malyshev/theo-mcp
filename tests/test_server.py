@@ -2008,3 +2008,111 @@ async def test_corrections(mcp_session):
         for caption in (a, b, c):
             if caption:
                 await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
+async def test_test_lifecycle(mcp_session):
+    ts = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    interp, other = f"Jn 1:29: test_test_I {ts}", f"Jn 1:29: test_test_OTHER {ts}"
+    notion = f"test_test_N {ts}"
+    kind = "test-case-a"
+
+    async def call(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    async def refused(tool, arguments):
+        result = await mcp_session.call_tool(tool, arguments)
+        assert result.isError, result.structuredContent
+        return result
+
+    made: list[str] = []
+    try:
+        await call("create_interpretation", {"caption": interp, "description": "Claim: one",
+                                             "relationships": {"refersTo": ["Jn 1:29"]}})
+        await call("create_interpretation", {"caption": other})
+        await call("create_notion", {"caption": notion, "relationships": {"isSupportedBy": [interp]},
+                                     "reasons": {interp: "because"}})
+
+        test = await call("create_test", {
+            "targetType": "interpretation", "targetCaption": interp, "testKind": kind,
+            "tester": "user:tester", "method": "by hand", "results": [
+                {"field": "caption", "verdict": "passed"},
+                {"field": "description", "verdict": "failed", "reason": "too short"},
+                {"field": "edges:supports", "verdict": "doubtful", "reason": "not sure"},
+            ]})
+        made.append(test["caption"])
+        assert test["caption"] == f"{interp} · {kind} @ {test['createdAt']}"
+        assert test["testStatus"] == "failed"
+        assert test["testedFields"] == "caption, description, edges:supports"
+        assert (test["passedFields"], test["failedFields"], test["doubtfulFields"]) == \
+            ("caption", "description", "edges:supports")
+        assert test["results"][1] == {"field": "description", "verdict": "failed", "reason": "too short"}
+        snap = test["snapshot"]
+        assert snap["type"] == "interpretation" and snap["caption"] == interp
+        assert snap["properties"]["description"] == "Claim: one"
+        assert {"relationship": "supports", "otherType": "notion", "otherCaption": notion,
+                "properties": {"reason": "because"}} in snap["edges"]
+        assert test["target"]["caption"] == interp and test["targetChanged"] is False
+
+        # the target reads its test
+        read = await call("get_interpretation_by_caption", {"caption": interp})
+        assert [e["caption"] for e in read["relationships"]["isTestedBy"]] == [test["caption"]]
+
+        # a second test does not change the first one's target
+        second = await call("create_test", {
+            "targetType": "interpretation", "targetCaption": interp, "testKind": "test-case-b",
+            "tester": "claude:some-model", "results": [{"field": "edges:refersTo", "verdict": "passed"}]})
+        made.append(second["caption"])
+        assert second["testStatus"] == "passed" and "failedFields" not in second
+        again = await call("get_test_by_caption", {"caption": test["caption"]})
+        assert again["targetChanged"] is False
+
+        # a content change does
+        await call("update_interpretation", {"caption": interp, "properties": {"description": "Claim: two"}})
+        again = await call("get_test_by_caption", {"caption": test["caption"]})
+        assert again["targetChanged"] is True
+        assert again["snapshot"]["properties"]["description"] == "Claim: one"
+
+        listed = await call("list_tests", {"targetCaption": interp})
+        assert [t["caption"] for t in listed["tests"]] == [second["caption"], test["caption"]]
+        listed = await call("list_tests", {"targetCaption": interp, "field": "description", "verdict": "failed"})
+        assert [t["caption"] for t in listed["tests"]] == [test["caption"]]
+        listed = await call("list_tests", {"targetCaption": interp, "testKind": "test-case-b"})
+        assert [t["caption"] for t in listed["tests"]] == [second["caption"]]
+        listed = await call("list_tests", {"targetCaption": interp, "testStatus": "failed"})
+        assert [t["caption"] for t in listed["tests"]] == [test["caption"]]
+
+        # wrong results are refused
+        base = {"targetType": "interpretation", "targetCaption": interp, "testKind": kind, "tester": "user:tester"}
+        await refused("create_test", {**base, "results": [{"field": "description", "verdict": "failed"}]})
+        await refused("create_test", {**base, "results": [{"field": "nope", "verdict": "passed"}]})
+        await refused("create_test", {**base, "results": [{"field": "caption", "verdict": "maybe"}]})
+        await refused("create_test", {**base, "results": [
+            {"field": "caption", "verdict": "passed"}, {"field": "caption", "verdict": "failed", "reason": "x"}]})
+        await refused("create_test", {**base, "tester": "tester", "results": [{"field": "caption", "verdict": "passed"}]})
+        await refused("create_test", {**base, "results": []})
+
+        # the tests edge is not made, moved or deleted by hand
+        await refused("create_relationship", {"relationship": "tests", "sourceCaption": test["caption"],
+                                              "targetCaption": other})
+        await refused("delete_relationships", {"relationships": [
+            {"relationship": "tests", "sourceCaption": test["caption"], "targetCaption": interp}]})
+        await refused("move_relationships", {"sourceCaption": interp, "targetCaption": other, "relationships": [
+            {"relationship": "isTestedBy", "otherCaption": test["caption"]}]})
+
+        # a deleted target leaves its tests orphaned
+        await call("delete_interpretation_by_caption", {"caption": interp})
+        orphan = await call("get_test_by_caption", {"caption": test["caption"]})
+        assert orphan["target"] is None and orphan["targetChanged"] is None
+        assert orphan["targetCaption"] == interp
+        listed = await call("list_tests", {"targetCaption": interp, "orphaned": True})
+        assert sorted(t["caption"] for t in listed["tests"]) == sorted(made)
+        assert all(t["target"] is None for t in listed["tests"])
+    finally:
+        for c in made:
+            await mcp_session.call_tool("delete_test_by_caption", {"caption": c})
+        await mcp_session.call_tool("delete_notion_by_caption", {"caption": notion})
+        for c in (interp, other):
+            await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": c})
