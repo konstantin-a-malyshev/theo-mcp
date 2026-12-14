@@ -1639,8 +1639,6 @@ def register_graph_tools(mcp: FastMCP) -> None:
             Optional:
             - runCaption — the receptionPassageAnalysisRun this analysis is made in;
               the run gets a `contains` edge to it
-            - analyzedAt — ISO 8601 with a time zone, e.g. "2026-12-03T14:05:00Z" or
-              "2026-12-03T17:05:00+03:00"; stored in UTC to the second. Default: now.
             - classification — {{dimension id: value or list of values}}, with the dimension
               and value ids exactly as the classification file of that version has them,
               e.g. {{"R.wording": "recast", "R.function": ["naming", "proof"]}}. In a list
@@ -1700,7 +1698,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 redone by the same procedure: whether and how it is handled is decided
                 apart from this field. Null sets it back to unreviewed.
               - reviewer — the person who reviewed it, e.g. "Konstantin Malyshev"
-              - reviewedAt — when, ISO 8601 with a time zone as `analyzedAt`; default: now,
+              - reviewedAt — when, ISO 8601 with a time zone as `createdAt`; default: now,
                 whenever the verdict is new
               - reviewNote — the reviewer's comment: why the analysis was accepted or
                 rejected, what is wrong with it, or what was checked. These three may be
@@ -1713,8 +1711,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
             whether a dimension takes one value or several, is not checked.
             Every dimension reads back as a list. The result lists the dimensions with
             a failure marker in `failedDimensions`.
-            The caption is made from the passage caption and analyzedAt:
-            "<passage caption> @ <analyzedAt>".
+            The caption is made from the passage caption and `createdAt`:
+            "<passage caption> @ <createdAt>".
 
             `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
               claude:<model>; stored with `createdAt`, which the server sets.
@@ -1725,7 +1723,6 @@ def register_graph_tools(mcp: FastMCP) -> None:
         analyst: str,
         classificationVersion: str,
         classification: dict[str, str | list[str]] | None = None,
-        analyzedAt: str | None = None,
         properties: dict[str, Any] | None = None,
         runCaption: str | None = None,
         createdBy: str | None = None,
@@ -1733,7 +1730,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return create_analysis(
-                g, passageCaption, analyst, classificationVersion, analyzedAt,
+                g, passageCaption, analyst, classificationVersion,
                 classification, properties, runCaption, createdBy,
             )
         except Exception:
@@ -1745,7 +1742,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         caption: str
     ) -> dict[str, Any]:
         """
-        Get a reception passage analysis by caption ("<passage caption> @ <analyzedAt>").
+        Get a reception passage analysis by caption ("<passage caption> @ <createdAt>").
 
         `classification` holds the dimensions keyed by dimension id; `receptionPassage`
         is {internal_id, caption} of the analysed passage. To find the analyses of a
@@ -1765,7 +1762,6 @@ def register_graph_tools(mcp: FastMCP) -> None:
         classification: dict[str, str | list[str] | None] | None = None,
         analyst: str | None = None,
         classificationVersion: str | None = None,
-        analyzedAt: str | None = None,
         properties: dict[str, Any] | None = None,
         correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
@@ -1775,7 +1771,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         Only what is passed changes. In `classification` and `properties`, a null or
         empty value clears that dimension or field. The formats are those of
         `create_reception_passage_analysis`. `failedDimensions` follows the
-        dimensions. A new `analyzedAt` also changes the caption.
+        dimensions.
 
         A classification under another version, or by another analyst, is a new
         analysis: create it instead of overwriting this one.
@@ -1788,7 +1784,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         try:
             g = get_g(ctx)
             return update_analysis(
-                g, caption, classification, analyst, classificationVersion, analyzedAt, properties,
+                g, caption, classification, analyst, classificationVersion, properties,
                 journal_for(correction),
             )
         except Exception:

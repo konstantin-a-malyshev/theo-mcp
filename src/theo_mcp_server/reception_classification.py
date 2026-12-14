@@ -112,7 +112,7 @@ def normalize_classification_version(version: str) -> str:
     return text
 
 
-def normalize_analyzed_at(value: str | None, field: str = "analyzedAt") -> str:
+def normalize_moment(value: str | None, field: str) -> str:
     """ISO 8601 with a time zone -> UTC `YYYY-MM-DDTHH:MM:SSZ`; None -> now.
 
     The stored form sorts lexicographically in time order. A time without a zone

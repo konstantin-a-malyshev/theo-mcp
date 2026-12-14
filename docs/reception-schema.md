@@ -268,8 +268,8 @@ The passages still to be analysed come from
 
 | Property | Meaning |
 |---|---|
-| `caption` | `<passage caption> @ <analyzedAt>`, made by the server |
-| `analyzedAt` | when the analysis was made: ISO 8601 in UTC to the second, `2026-12-03T14:05:00Z`. Input may carry any offset; a time without a zone is refused |
+| `caption` | `<passage caption> @ <createdAt>`, made by the server |
+| `createdAt` | when the analysis was stored, set by the server: ISO 8601 in UTC to the second, `2026-12-03T14:05:00Z` (see the correctable vertices in theo-research's `docs/correctable-entities.md`) |
 | `analyst` | who made it (format below) |
 | `classificationVersion` | the version of the classification applied, `0.4` |
 | one property per dimension | `R.wording` → `rWording`, `C.opponent-identified-by` → `cOpponentIdentifiedBy` |
@@ -297,7 +297,7 @@ The passages still to be analysed come from
 | `analystNotes` | the analyst's own remarks: why a dimension failed, which dimensions or values should be reworked, doubts about the text |
 | `reviewStatus` | `unreviewed` (the default, set by the server), `accepted` or `rejected`: a person's verdict on the analysis. `list_reception_passage_analyses(reviewStatus=...)` selects by it. A rejected analysis is not put back into the queue of passages to analyse: it needs a procedure of its own |
 | `reviewer` | the person who reviewed the analysis; required with `accepted` / `rejected` |
-| `reviewedAt` | when the verdict was given, in the form of `analyzedAt`; defaults to now when a verdict is set |
+| `reviewedAt` | when the verdict was given, in the form of `createdAt`; defaults to now when a verdict is set |
 | `reviewNote` | the reviewer's comment: why the analysis was accepted or rejected, what is wrong with it, or what was checked |
 
 `reviewer`, `reviewedAt` and `reviewNote` may be set at any status, and a change of status does not drop

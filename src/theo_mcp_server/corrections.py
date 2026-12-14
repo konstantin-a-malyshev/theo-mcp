@@ -76,13 +76,13 @@ def refuse_correction_props(props: dict[str, Any]) -> None:
                          "(createdBy is an argument of the create tools, corrections go in `correction`)")
 
 
-def created_props(label: str, created_by: str | None) -> dict[str, Any]:
+def created_props(label: str, created_by: str | None, created_at: str | None = None) -> dict[str, Any]:
     """What a newly created vertex of `label` gets: nothing unless it is correctable."""
     if label not in CORRECTABLE_LABELS:
         if created_by is not None:
             raise ValueError(f"{label} is not correctable: it takes no createdBy")
         return {}
-    props: dict[str, Any] = {"createdAt": now(), "correctionCount": 0}
+    props: dict[str, Any] = {"createdAt": created_at or now(), "correctionCount": 0}
     if created_by is not None:
         props["createdBy"] = check_actor(created_by, "createdBy")
     return props

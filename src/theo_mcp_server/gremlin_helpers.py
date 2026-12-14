@@ -18,7 +18,7 @@ from .schema import (
 )
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
-from .corrections import Journal, created_props, quote_journal
+from .corrections import Journal, created_props, now, quote_journal
 
 logger = logging.getLogger(__name__)
 
@@ -280,11 +280,13 @@ def is_vertex_existing_by_caption(
 
 def create_vertex(
     g: GraphTraversalSource, label: str, properties: dict[str, Any], created_by: str | None = None,
+    created_at: str | None = None,
 ) -> dict[str, Any]:
-    """Create a vertex; a correctable one also gets `createdAt` (now) and `createdBy`."""
+    """Create a vertex; a correctable one also gets `createdAt` (now, or `created_at` when the
+    caller has already put that moment into the caption) and `createdBy`."""
     label = normalize_label(label)
     props = validate_and_fix_properties(label, properties, require_required=True)
-    props.update(created_props(label, created_by))
+    props.update(created_props(label, created_by, created_at))
 
     if is_vertex_existing_by_caption(g, props["caption"], label):
         raise ValueError(f"Vertex already exists: label={label} caption={props['caption']}")
@@ -1214,7 +1216,7 @@ ANALYSIS_LABEL = "receptionPassageAnalysis"
 ANALYSIS_EDGE = "analyzes"
 
 # The fields an analysis carries besides the dimensions and its three
-# identifying fields (analyst, analyzedAt, classificationVersion).
+# identifying fields (analyst, classificationVersion).
 ANALYSIS_EXTRA_PROPS = (
     "textBefore",
     "textPassage",
@@ -1243,9 +1245,9 @@ ANALYSIS_EXTRA_PROPS = (
 _ANALYSIS_DIMENSION_LISTS = ("strainedDimensions", "failedDimensions")
 
 
-def analysis_caption(passage_caption: str, analyzed_at: str) -> str:
+def analysis_caption(passage_caption: str, created_at: str) -> str:
     """The caption of an analysis: its passage and the moment it was made."""
-    return f"{passage_caption} @ {analyzed_at}"
+    return f"{passage_caption} @ {created_at}"
 
 
 def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
@@ -1277,7 +1279,7 @@ def _normalize_analysis_extras(properties: dict[str, Any]) -> dict[str, Any]:
                 )
             out[key] = str(raw).strip()
         elif key == "reviewedAt" and raw is not None and str(raw).strip():
-            out[key] = rc.normalize_analyzed_at(raw, key)
+            out[key] = rc.normalize_moment(raw, key)
         elif raw is None:
             out[key] = None
         elif isinstance(raw, (list, tuple)):
@@ -1312,7 +1314,7 @@ def _settle_review(current: dict[str, Any], extras: dict[str, Any]) -> dict[str,
         "reviewedAt" in extras or not current.get("reviewedAt")
         or current.get("reviewStatus") != status
     ):
-        out["reviewedAt"] = rc.normalize_analyzed_at(None, "reviewedAt")
+        out["reviewedAt"] = rc.normalize_moment(None, "reviewedAt")
     return out
 
 
@@ -1351,7 +1353,6 @@ def create_reception_passage_analysis(
     passage_caption: str,
     analyst: str,
     classification_version: str,
-    analyzed_at: str | None = None,
     classification: dict[str, Any] | None = None,
     properties: dict[str, Any] | None = None,
     run_caption: str | None = None,
@@ -1366,11 +1367,10 @@ def create_reception_passage_analysis(
     passage_id = get_unique_vertex_id_by_caption(g, passage_caption, "receptionPassage")
     run_id = get_unique_vertex_id_by_caption(g, run_caption, RUN_LABEL) if run_caption else None
     version = rc.normalize_classification_version(classification_version)
-    moment = rc.normalize_analyzed_at(analyzed_at)
+    moment = now()  # the caption carries `createdAt`, so both take one reading of the clock
 
     props: dict[str, Any] = {
         "caption": analysis_caption(passage_caption, moment),
-        "analyzedAt": moment,
         "analyst": rc.normalize_analyst(analyst),
         "classificationVersion": version,
     }
@@ -1382,7 +1382,7 @@ def create_reception_passage_analysis(
     if failed:
         props["failedDimensions"] = failed
 
-    created = create_vertex(g, ANALYSIS_LABEL, props, created_by=created_by)["created"]
+    created = create_vertex(g, ANALYSIS_LABEL, props, created_by=created_by, created_at=moment)["created"]
     new_id = int(created["internal_id"])
     create_edge(g, ANALYSIS_EDGE, new_id, passage_id)
     if run_id is not None:
@@ -1396,7 +1396,6 @@ def update_reception_passage_analysis(
     classification: dict[str, Any] | None = None,
     analyst: str | None = None,
     classification_version: str | None = None,
-    analyzed_at: str | None = None,
     properties: dict[str, Any] | None = None,
     journal: Journal | None = None,
 ) -> dict[str, Any]:
@@ -1404,8 +1403,7 @@ def update_reception_passage_analysis(
     With a `journal`, the fields whose value changes are journaled as a correction.
 
     `failedDimensions` is recomputed from the dimensions the analysis ends up
-    with. A new `analyzedAt` renames the analysis, because the caption carries it.
-    """
+    with.     """
     id = get_unique_vertex_id_by_caption(g, caption, ANALYSIS_LABEL)
     current = get_vertex_by_id(g, id)
 
@@ -1416,17 +1414,6 @@ def update_reception_passage_analysis(
         sets["analyst"] = rc.normalize_analyst(analyst)
     if classification_version is not None:
         sets["classificationVersion"] = rc.normalize_classification_version(classification_version)
-    if analyzed_at is not None and str(analyzed_at).strip():
-        moment = rc.normalize_analyzed_at(analyzed_at)
-        if moment != current.get("analyzedAt"):
-            sets["analyzedAt"] = moment
-            passage_captions = g.V(id).out(ANALYSIS_EDGE).values("caption").toList()
-            if not passage_captions:
-                raise ValueError(f"Analysis {caption!r} is linked to no receptionPassage")
-            new_caption = analysis_caption(passage_captions[0], moment)
-            if is_vertex_existing_by_caption(g, new_caption, ANALYSIS_LABEL):
-                raise ValueError(f"Vertex already exists: label={ANALYSIS_LABEL} caption={new_caption}")
-            sets["caption"] = new_caption
 
     changed_dims = rc.normalize_classification(classification or {})
     extras = _normalize_analysis_extras(properties or {})
@@ -1463,8 +1450,7 @@ def update_reception_passage_analysis(
         return read_reception_passage_analysis(g, id)
     for k, v in sets.items():
         if current.get(k) != v:
-            journal.field(id, ANALYSIS_LABEL, k,
-                          caption_note(caption, v) if k == "caption" else None)
+            journal.field(id, ANALYSIS_LABEL, k)
     for k in drops:
         journal.field(id, ANALYSIS_LABEL, k)
     written = journal.write(g)
@@ -1574,15 +1560,15 @@ def list_reception_passage_analyses(
             # server sometimes kept an older one (the test for it failed one run in three)
             if "latest_ids" not in newest:
                 rows = (
-                    t.project("id", "passage", "analyzedAt")
+                    t.project("id", "passage", "createdAt")
                     .by(T.id)
                     .by(__.coalesce(__.out(ANALYSIS_EDGE).id_(), __.constant(-1)))
-                    .by(__.coalesce(__.values("analyzedAt"), __.constant("")))
+                    .by(__.coalesce(__.values("createdAt"), __.constant("")))
                     .toList()
                 )
                 best: dict[Any, tuple] = {}
                 for row in rows:
-                    key = (row["analyzedAt"], -int(row["id"]))  # a tie goes to the lower id
+                    key = (row["createdAt"], -int(row["id"]))  # a tie goes to the lower id
                     if row["passage"] == -1:  # linked to no passage: it is its own newest
                         best[("none", row["id"])] = (key, row["id"])
                     elif row["passage"] not in best or key > best[row["passage"]][0]:
@@ -1600,7 +1586,7 @@ def list_reception_passage_analyses(
     rows = (
         matches()
         .order()
-        .by(__.coalesce(__.values("analyzedAt"), __.constant("")), Order.desc)
+        .by(__.coalesce(__.values("createdAt"), __.constant("")), Order.desc)
         .by(T.id, Order.asc)
         .range_(offset, offset + limit)
         .project("properties", "receptionPassage")
@@ -1659,7 +1645,7 @@ def _normalize_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
         elif key == "costUsd":
             out[key] = rc.normalize_cost_usd(raw)
         elif key == "finishedAt":
-            out[key] = rc.normalize_analyzed_at(raw, key)
+            out[key] = rc.normalize_moment(raw, key)
         elif key == "analyst":
             out[key] = rc.normalize_analyst(raw)
         elif key == "classificationVersion":
@@ -1768,7 +1754,7 @@ def create_reception_passage_analysis_run(
     failed_passages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Create a run, optionally taking in analyses that exist already."""
-    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    moment = rc.normalize_moment(started_at, "startedAt")
     extras = _normalize_run_extras(properties or {})
     analysis_ids = _resolve_run_analyses(g, analysis_captions or [])
     failed = _resolve_failed(g, failed_passages or [])
@@ -1795,7 +1781,7 @@ def update_reception_passage_analysis_run(
     id = get_unique_vertex_id_by_caption(g, caption, RUN_LABEL)
     changes = _normalize_run_extras(properties or {})
     if started_at:
-        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+        changes["startedAt"] = rc.normalize_moment(started_at, "startedAt")
     renamed = (new_caption or "").strip()
     if renamed and renamed != caption:
         if is_vertex_existing_by_caption(g, renamed, RUN_LABEL):
@@ -1856,7 +1842,7 @@ def _normalize_interpretation_run_extras(properties: dict[str, Any]) -> dict[str
         elif key == "costUsd":
             out[key] = rc.normalize_cost_usd(raw)
         elif key == "finishedAt":
-            out[key] = rc.normalize_analyzed_at(raw, key)
+            out[key] = rc.normalize_moment(raw, key)
         elif key == "analyst":
             out[key] = rc.normalize_analyst(raw)
         elif key == "runStatus":
@@ -1911,7 +1897,7 @@ def create_interpretation_build_run(
     links: dict[str, list[str] | None] | None = None,
 ) -> dict[str, Any]:
     """Create an interpretation build run, optionally linked to interpretations and analyses that exist."""
-    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    moment = rc.normalize_moment(started_at, "startedAt")
     extras = _normalize_interpretation_run_extras(properties or {})
     resolved = _resolve_interpretation_run_links(g, links or {})
     caption = (caption or "").strip() or f"Interpretation build run {moment}"
@@ -1937,7 +1923,7 @@ def update_interpretation_build_run(
     id = get_unique_vertex_id_by_caption(g, caption, INTERPRETATION_RUN_LABEL)
     changes = _normalize_interpretation_run_extras(properties or {})
     if started_at:
-        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+        changes["startedAt"] = rc.normalize_moment(started_at, "startedAt")
     renamed = (new_caption or "").strip()
     if renamed and renamed != caption:
         if is_vertex_existing_by_caption(g, renamed, INTERPRETATION_RUN_LABEL):
@@ -2494,7 +2480,7 @@ def _normalize_notion_run_extras(properties: dict[str, Any]) -> dict[str, Any]:
         elif key == "costUsd":
             out[key] = rc.normalize_cost_usd(raw)
         elif key == "finishedAt":
-            out[key] = rc.normalize_analyzed_at(raw, key)
+            out[key] = rc.normalize_moment(raw, key)
         elif key == "analyst":
             out[key] = rc.normalize_analyst(raw)
         elif key == "runStatus":
@@ -2620,7 +2606,7 @@ def create_notion_build_run(
     interpretation_captions: list[str | dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Create a notion build run, optionally linked to vertices that exist."""
-    moment = rc.normalize_analyzed_at(started_at, "startedAt")
+    moment = rc.normalize_moment(started_at, "startedAt")
     extras = _normalize_notion_run_extras(properties or {})
     links = _resolve_notion_run_links(g, notions, groups, interpretation_captions)
     caption = (caption or "").strip() or f"Notion build run {moment}"
@@ -2648,7 +2634,7 @@ def update_notion_build_run(
     id = get_unique_vertex_id_by_caption(g, caption, NOTION_RUN_LABEL)
     changes = _normalize_notion_run_extras(properties or {})
     if started_at:
-        changes["startedAt"] = rc.normalize_analyzed_at(started_at, "startedAt")
+        changes["startedAt"] = rc.normalize_moment(started_at, "startedAt")
     renamed = (new_caption or "").strip()
     if renamed and renamed != caption:
         if is_vertex_existing_by_caption(g, renamed, NOTION_RUN_LABEL):

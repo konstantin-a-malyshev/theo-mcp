@@ -138,7 +138,6 @@ PERSON_PROPS: set[str] = {
 # (`is_dimension_property` in `reception_classification.py`).
 RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     "caption",
-    "analyzedAt",
     "analyst",
     "classificationVersion",
     # the text the analysis was made on: the passage with its Scripture reference,
@@ -180,7 +179,7 @@ RECEPTION_PASSAGE_ANALYSIS_PROPS: set[str] = {
     # a person's verdict on the analysis; absent until someone has looked at it
     "reviewStatus",            # one of ANALYSIS_REVIEW_STATUSES; new analyses: unreviewed
     "reviewer",                # who gave the verdict
-    "reviewedAt",              # when, in the form of `analyzedAt`
+    "reviewedAt",              # when, in the form of `createdAt`
     "reviewNote",              # why: what is wrong with it, or what was checked
 }
 
@@ -344,7 +343,7 @@ REQUIRED_PROPS: dict[str, set[str]] = {
     "verseGroup": {"caption"},
     "receptionWork": {"caption"},
     "receptionPassage": {"caption"},
-    "receptionPassageAnalysis": {"caption", "analyzedAt", "analyst", "classificationVersion"},
+    "receptionPassageAnalysis": {"caption", "analyst", "classificationVersion"},
     "receptionPassageAnalysisRun": {"caption", "startedAt"},
     "interpretationBuildRun": {"caption", "startedAt"},
     "notionBuildRun": {"caption", "startedAt"},

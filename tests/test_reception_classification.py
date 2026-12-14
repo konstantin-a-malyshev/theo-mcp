@@ -40,7 +40,7 @@ def test_dimension_properties_are_told_from_other_fields():
         assert rc.is_dimension_property(name)
     for name in (
         "caption", "contextPurpose", "contextRejectedAnswer", "referencePurpose",
-        "classificationVersion", "analyzedAt", "analyst", "analystNotes",
+        "classificationVersion", "createdAt", "analyst", "analystNotes",
     ):
         assert not rc.is_dimension_property(name)
 
@@ -49,7 +49,7 @@ def test_schema_accepts_any_dimension_property():
     assert normalize_label("receptionpassageanalysis") == "receptionPassageAnalysis"
     assert normalize_edge_label("analyzes") == "analyzes"
     assert REQUIRED_PROPS["receptionPassageAnalysis"] == {
-        "caption", "analyzedAt", "analyst", "classificationVersion"
+        "caption", "analyst", "classificationVersion"
     }
     props = validate_and_fix_properties(
         "receptionPassageAnalysis", {"rBrandNewDimension": "x", "analystNotes": "n"}, False
@@ -191,14 +191,14 @@ def test_normalize_analyst(raw, expected):
         assert rc.normalize_analyst(raw) == expected
 
 
-def test_normalize_analyzed_at():
-    assert rc.normalize_analyzed_at("2026-12-03T14:05:00Z") == "2026-12-03T14:05:00Z"
-    assert rc.normalize_analyzed_at("2026-12-03T17:05:00.123+03:00") == "2026-12-03T14:05:00Z"
-    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rc.normalize_analyzed_at(None))
+def test_normalize_moment():
+    assert rc.normalize_moment("2026-12-03T14:05:00Z", "reviewedAt") == "2026-12-03T14:05:00Z"
+    assert rc.normalize_moment("2026-12-03T17:05:00.123+03:00", "reviewedAt") == "2026-12-03T14:05:00Z"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rc.normalize_moment(None, "reviewedAt"))
     with pytest.raises(ValueError):
-        rc.normalize_analyzed_at("2026-12-03T14:05:00")  # no time zone
+        rc.normalize_moment("2026-12-03T14:05:00", "reviewedAt")  # no time zone
     with pytest.raises(ValueError):
-        rc.normalize_analyzed_at("yesterday")
+        rc.normalize_moment("yesterday", "reviewedAt")
 
 
 def test_normalize_classification_version():

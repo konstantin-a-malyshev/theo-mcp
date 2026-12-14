@@ -1,3 +1,4 @@
+import anyio
 import datetime
 import json
 import os
@@ -582,7 +583,6 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                 "passageCaption": passage_caption,
                 "analyst": analyst,
                 "classificationVersion": "0.4",
-                "analyzedAt": "2026-12-03T17:05:00+03:00",
                 "classification": {
                     "R.wording": "recast",
                     "R.function": ["naming", "proof"],
@@ -621,9 +621,9 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
         assert not created.isError, created.content
         analysis = created.structuredContent
         caption = analysis["caption"]
-        assert caption == f"{passage_caption} @ 2026-12-03T14:05:00Z"
+        assert caption == f"{passage_caption} @ {analysis['createdAt']}"
         assert analysis["label"] == "receptionPassageAnalysis"
-        assert analysis["analyzedAt"] == "2026-12-03T14:05:00Z"
+        assert "analyzedAt" not in analysis
         assert analysis["analyst"] == analyst
         assert analysis["classification"] == {
             "R.function": ["naming", "proof"],
@@ -678,11 +678,9 @@ async def test_reception_passage_analysis_lifecycle(mcp_session):
                 "caption": caption,
                 "classification": {"R.wording": "verbatim", "C.worship-type": None, "C.argument": "exposition"},
                 "properties": {"strainedDimensions": None, "contextPurpose": "checked"},
-                "analyzedAt": "2026-12-03T15:00:00Z",
             },
         )).structuredContent
-        caption = updated["caption"]
-        assert caption == f"{passage_caption} @ 2026-12-03T15:00:00Z"
+        assert updated["caption"] == caption
         assert updated["classification"]["R.wording"] == ["verbatim"]
         assert "C.worship-type" not in updated["classification"]
         assert updated["strainedDimensions"] == []
@@ -777,7 +775,7 @@ async def test_reception_passage_analysis_run_lifecycle(mcp_session):
         # one analysis made before the run, one made in it
         earlier = await call("create_reception_passage_analysis", {
             "passageCaption": passage_caption, "analyst": analyst,
-            "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
+            "classificationVersion": "0.4",
         })
         analyses.append(earlier["caption"])
 
@@ -794,9 +792,10 @@ async def test_reception_passage_analysis_run_lifecycle(mcp_session):
         assert run["passagesSelected"] == 2
         assert run["analysisCount"] == 1
 
+        await anyio.sleep(1.1)  # the caption carries the second of creation
         made_in_run = await call("create_reception_passage_analysis", {
             "passageCaption": passage_caption, "analyst": analyst,
-            "classificationVersion": "0.4", "analyzedAt": "2026-12-04T12:01:00Z",
+            "classificationVersion": "0.4",
             "runCaption": run_caption,
         })
         analyses.append(made_in_run["caption"])
@@ -870,12 +869,11 @@ async def test_list_analyses_by_verse_range(mcp_session):
         for caption, target in ((direct, start_verse), (via_group, group)):
             await call("create_reception_passage", {"caption": caption,
                                                     "relationships": {"refersTo": [target]}})
-        for caption, at in ((direct, "2026-12-01T10:00:00Z"), (direct, "2026-12-02T10:00:00Z"),
-                            (via_group, "2026-12-03T10:00:00Z")):
+        for caption in (direct, direct, via_group):
+            await anyio.sleep(1.1)  # the newest is told by the second of creation
             analyses.append((await call("create_reception_passage_analysis", {
                 "passageCaption": caption, "analyst": analyst,
-                "classificationVersion": "0.4", "analyzedAt": at,
-            }))["caption"])
+                "classificationVersion": "0.4"}))["caption"])
         old, new, grouped = analyses
 
         listed = await call("list_reception_passage_analyses", rng)
@@ -918,7 +916,7 @@ async def test_interpretation_build_run_lifecycle(mcp_session):
     try:
         analysis = (await call("create_reception_passage_analysis", {
             "passageCaption": passage_caption, "analyst": analyst.replace("build-notions", "x"),
-            "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
+            "classificationVersion": "0.4",
         }))["caption"]
         await call("create_interpretation", {"caption": old_notion})
 
@@ -1006,7 +1004,7 @@ async def test_interpretation_edges(mcp_session):
     try:
         analysis = (await call("create_reception_passage_analysis", {
             "passageCaption": passage, "analyst": "human:test",
-            "classificationVersion": "0.4", "analyzedAt": "2026-12-03T10:00:00Z",
+            "classificationVersion": "0.4",
         }))["caption"]
         await call("create_interpretation", {
             "caption": interp, "description": "Claim: x",
@@ -1394,18 +1392,18 @@ async def test_list_reception_passages(mcp_session):
         # analyses drop a passage only when analyst and version match together
         analyst = f"human:{prefix} {timestamp}"
         analyses = []
-        for passage, by, version, moment in (
-            (direct_caption, analyst, "0.4", "2026-01-01T00:00:00Z"),
-            (via_group_caption, analyst, "0.3", "2026-01-01T00:00:01Z"),
-            (via_group_caption, f"{analyst} other", "0.5", "2026-01-01T00:00:02Z"),
+        for passage, by, version in (
+            (direct_caption, analyst, "0.4"),
+            (via_group_caption, analyst, "0.3"),
+            (via_group_caption, f"{analyst} other", "0.5"),
         ):
+            await anyio.sleep(1.1)  # two analyses of a passage need two seconds
             created = await mcp_session.call_tool(
                 "create_reception_passage_analysis",
                 {
                     "passageCaption": passage,
                     "analyst": by,
                     "classificationVersion": version,
-                    "analyzedAt": moment,
                 },
             )
             analyses.append(created.structuredContent["caption"])
@@ -1775,8 +1773,7 @@ async def test_reason_on_reported_reading(mcp_session):
             await call("create_interpretation", {"caption": caption})
         await call("create_reception_passage", {"caption": passage})
         analysis = (await call("create_reception_passage_analysis", {
-            "passageCaption": passage, "analyst": "human:test", "classificationVersion": "0.4",
-            "analyzedAt": "2026-12-03T10:00:00Z"}))["caption"]
+            "passageCaption": passage, "analyst": "human:test", "classificationVersion": "0.4"}))["caption"]
         await call("create_relationship", {"relationship": "refersTo", "sourceCaption": i1,
                                            "targetCaption": analysis, "reason": "only reports it"})
         await call("set_relationship_reasons", {"relationships": [
