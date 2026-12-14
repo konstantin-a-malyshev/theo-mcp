@@ -298,7 +298,8 @@ NOTION_BUILD_RUN_MODES: tuple[str, ...] = ("initial", "incremental", "revision")
 
 # `role` of a `notionBuildRun -refersTo->` edge, by the type it points at.
 NOTION_BUILD_RUN_ROLES: dict[str, tuple[str, ...]] = {
-    "notion": ("created", "linked", "rewritten", "mergedInto", "split", "moved"),
+    "notion": ("created", "linked", "rewritten", "mergedInto", "split", "moved", "referenced"),
+    # referenced: the run added or withdrew a `notionGroup -refersTo->` edge to the notion
     "notionGroup": ("created", "rewritten"),
 }
 

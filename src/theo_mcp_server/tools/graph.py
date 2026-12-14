@@ -2129,7 +2129,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         - notions — what the run did to notions, a list of {caption, role}, role one of:
           created, linked (given more interpretations), rewritten, mergedInto (others were
           merged into it), split (made from a notion the run split), moved (to another
-          group): run -`refersTo`{role}-> notion. One notion may have several roles. A
+          group), referenced (a group's refersTo to it added or withdrawn):
+          run -`refersTo`{role}-> notion. One notion may have several roles. A
           notion counts as machine-made (`list_notions` createdByRun) through its
           `created` edge, so every notion a run makes needs one
         - notionGroups — {caption, role}, role: created or rewritten
