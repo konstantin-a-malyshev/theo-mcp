@@ -36,13 +36,14 @@ from ..gremlin_helpers import (
 )
 from .. import reception_classification as rc
 from ..validation import normalize_edge_label, normalize_label, validate_and_fix_properties
+from ..corrections import journal_for
 from theo_mcp_server import gremlin_helpers
 
 
 def register_graph_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
-    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, reasons: dict[str, str] | None = None) -> dict[str, Any]:
+    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, reasons: dict[str, str] | None = None, createdBy: str | None = None) -> dict[str, Any]:
         """
             Create a notion vertex.
 
@@ -67,6 +68,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             `reasons` is optional: the caption of an interpretation -> why it supports / challenges
             this notion (one or two sentences), kept as `reason` on that edge. Only for captions
             under isSupportedBy / supports / isChallengedBy / challenges.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -76,29 +80,34 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
-            return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in, reasons)
+            return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in, reasons, createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def update_notion(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+    def update_notion(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any], correction: dict[str, str] | None = None) -> dict[str, Any]:
         """
             Update a notion, found by caption.
 
             Only the properties that are passed are changed: `description` (what the notion claims
             and where it ends) and `quotation`. Use `change_caption` to rename a notion, and the
             relationship tools to change its edges.
+
+            `correction` — {by, description}, only when this change fixes an error: it is then
+              journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+              theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+              caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             if "caption" in properties:
                 raise ValueError("Use change_caption to rename a notion")
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "notion", caption, properties)
+            return update_vertex_properties_by_caption(g, "notion", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_interpretation(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    def create_interpretation(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, createdBy: str | None = None) -> dict[str, Any]:
         """
             Create an interpretation: one reading of a verse or a group of verses, what church
             writers read into those words, whoever holds it. Writers who read the verse alike
@@ -118,6 +127,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - supports / challenges — a notion (an idea) it supports or challenges; the notion's
               own edge is then `isSupportedBy` / `isChallengedBy` the interpretation
             - isReferredBy — e.g. an interpretationBuildRun
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -127,21 +139,26 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
-            return create_vertex_and_connect_by_captions(g, "interpretation", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "interpretation", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def update_interpretation(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+    def update_interpretation(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any], correction: dict[str, str] | None = None) -> dict[str, Any]:
         """
             Update an interpretation, found by caption: only `description` can be passed.
             Use `change_caption` to rename it, and the relationship tools to change its edges.
+
+            `correction` — {by, description}, only when this change fixes an error: it is then
+              journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+              theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+              caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             if "caption" in properties:
                 raise ValueError("Use change_caption to rename an interpretation")
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "interpretation", caption, properties)
+            return update_vertex_properties_by_caption(g, "interpretation", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -204,7 +221,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_notion_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None, description: str | None = None) -> dict[str, Any]:
+    def create_notion_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None, description: str | None = None, createdBy: str | None = None) -> dict[str, Any]:
         """
             Create a notion group vertex.
 
@@ -222,6 +239,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - isContainedIn
 
             Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -231,21 +251,26 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
-            return create_vertex_and_connect_by_captions(g, "notionGroup", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "notionGroup", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def update_notion_group(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any]) -> dict[str, Any]:
+    def update_notion_group(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any], correction: dict[str, str] | None = None) -> dict[str, Any]:
         """
             Update a notion group, found by caption: only `description` can be passed.
             Use `change_caption` to rename it, and the relationship tools to change its edges.
+
+            `correction` — {by, description}, only when this change fixes an error: it is then
+              journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+              theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+              caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             if "caption" in properties:
                 raise ValueError("Use change_caption to rename a notion group")
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "notionGroup", caption, properties)
+            return update_vertex_properties_by_caption(g, "notionGroup", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -290,6 +315,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         targetCaption: str,
         sourceCaptions: list[str],
         description: str | None = None,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Merge notions, interpretations or notion groups (`type`) into one: every edge of
@@ -302,10 +328,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
         `description`, if given, replaces the target's. Use `change_caption` to rename it.
         A call that failed half-way can be repeated: sources are deleted last.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.merge_vertices(g, type, targetCaption, sourceCaptions, description)
+            return gremlin_helpers.merge_vertices(g, type, targetCaption, sourceCaptions, description, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -564,7 +595,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_verse_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    def create_verse_group(ctx: Context[ServerSession, AppContext], caption: str, relationships: dict[str, list[str]] | None = None, createdBy: str | None = None) -> dict[str, Any]:
         """
             Create a verse group vertex.
 
@@ -579,13 +610,16 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - isContainedIn
 
             Each relationship should map to a list of captions of existing notions, verses, notionGroups, scholarlyWorks, verseGroups, or persons.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
             edges_in = reverse_backward_relationship_keys(edges_in)
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
-            return create_vertex_and_connect_by_captions(g, "verseGroup", {"caption": caption}, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "verseGroup", {"caption": caption}, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -674,18 +708,28 @@ def register_graph_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     def create_relationships(
         ctx: Context[ServerSession, AppContext],
-        relationships: list[dict[str, str]]) -> list[dict[str, Any]]:
+        relationships: list[dict[str, str]],
+        correction: dict[str, str] | None = None) -> list[dict[str, Any]]:
         """Create multiple relationships. Each relationship should be a dict with keys: relationship, sourceCaption, targetCaption,
         and optionally `reason` (why the edge is there; only on supports / challenges edges and on an
-        interpretation's refersTo to a receptionPassageAnalysis)."""
+        interpretation's refersTo to a receptionPassageAnalysis).
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         results = []
         try:
             g = get_g(ctx)
+            journal = journal_for(correction)
             for rel in relationships:
                 source = get_unique_vertex_by_caption(g, rel["sourceCaption"])
                 target = get_unique_vertex_by_caption(g, rel["targetCaption"])
-                result = create_edge(g, rel["relationship"], source["internal_id"], target["internal_id"], rel.get("reason"))
+                result = create_edge(g, rel["relationship"], source["internal_id"], target["internal_id"], rel.get("reason"), journal)
                 results.append(result)
+            if journal is not None:
+                journal.write(g)
             return results
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -697,30 +741,48 @@ def register_graph_tools(mcp: FastMCP) -> None:
         sourceCaption: str,
         targetCaption: str,
         reason: str | None = None,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Create a relationship of type `relationship` going from a vertex with `sourceCaption` to a vertex with `targetCaption.
         `reason` says why the edge is there; only on supports / challenges edges and on an
-        interpretation's refersTo to a receptionPassageAnalysis."""
+        interpretation's refersTo to a receptionPassageAnalysis.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         try:
             g = get_g(ctx)
             source = get_unique_vertex_by_caption(g, sourceCaption)
             target = get_unique_vertex_by_caption(g, targetCaption)
-            return create_edge(g, relationship, source["internal_id"], target["internal_id"], reason)
+            journal = journal_for(correction)
+            out = create_edge(g, relationship, source["internal_id"], target["internal_id"], reason, journal)
+            if journal is not None:
+                out["corrections"] = journal.write(g)
+            return out
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
     def set_relationship_reasons(
         ctx: Context[ServerSession, AppContext],
-        relationships: list[dict[str, str]]) -> dict[str, Any]:
+        relationships: list[dict[str, str]],
+        correction: dict[str, str] | None = None) -> dict[str, Any]:
         """Store the `reason` on existing edges: why an interpretation supports or challenges a notion,
         or why an analysis supports, challenges or only reports an interpretation. Each item is a dict
         with keys relationship (`isSupportedBy` / `isChallengedBy` / `supports` / `challenges`, or
         `refersTo` from an interpretation to a receptionPassageAnalysis), sourceCaption,
         targetCaption (the two ends, as the relationship reads) and reason. Every edge is
-        checked first (it must exist exactly once); nothing is changed when one fails."""
+        checked first (it must exist exactly once); nothing is changed when one fails.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         try:
-            return set_reasons(get_g(ctx), relationships)
+            return set_reasons(get_g(ctx), relationships, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -730,8 +792,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
         relationship: str,
         sourceCaption: str,
         targetCaption: str,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Delete all relationships of type `relationship` from `sourceCaption` to `targetCaption`."""
+        """Delete all relationships of type `relationship` from `sourceCaption` to `targetCaption`.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         try:
             g = get_g(ctx)
             source = get_unique_vertex_by_caption(g, sourceCaption)
@@ -753,8 +822,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 .drop()
                 .iterate()
             )
+            journal = journal_for(correction)
+            if journal is not None and count:
+                gremlin_helpers.journal_edge(journal, "-", edge_label, source, target)
 
-            return {
+            out = {
                 "deleted_edges": int(count),
                 "relationship": edge_label,
                 "source": {
@@ -768,19 +840,29 @@ def register_graph_tools(mcp: FastMCP) -> None:
                     "caption": target.get("caption"),
                 },
             }
+            if journal is not None:
+                out["corrections"] = journal.write(g)
+            return out
         except Exception:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
     def delete_relationships(
         ctx: Context[ServerSession, AppContext],
-        relationships: list[dict[str, str]]) -> list[dict[str, Any]]:
+        relationships: list[dict[str, str]],
+        correction: dict[str, str] | None = None) -> list[dict[str, Any]]:
         """Delete multiple relationships. Each should be a dict with keys: relationship,
         sourceCaption, targetCaption, as in `create_relationships`. All edges of that type
-        between the two are deleted. Every caption is checked before anything is deleted."""
+        between the two are deleted. Every caption is checked before anything is deleted.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.delete_relationships(g, relationships)
+            return gremlin_helpers.delete_relationships(g, relationships, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -790,6 +872,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         sourceCaption: str,
         targetCaption: str,
         relationships: list[dict[str, str]],
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Move relationships from one vertex to another, keeping their properties: e.g. give
@@ -800,10 +883,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
         `isChallengedBy`, `refersTo`, `contains` (outgoing), or `supports`, `isReferredBy`,
         `isContainedIn`, `isAnalyzedBy` (incoming). An edge the target already has is only
         removed from the source.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.move_relationships(g, sourceCaption, targetCaption, relationships)
+            return gremlin_helpers.move_relationships(g, sourceCaption, targetCaption, relationships, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -842,7 +930,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         text: str,
         book: str,
         position: str,
-        relationships: dict[str, list[str]] | None = None
+        relationships: dict[str, list[str]] | None = None,
+        createdBy: str | None = None,
     ) -> dict[str, Any]:
         """
             Create a quotation.
@@ -851,6 +940,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - isContainedIn
 
             Each relationship should map to a list of captions of existing scholarlyWorks or persons.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -865,7 +957,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
                 "status": "new",
                 "importIndex": -int(time.time()),
             }
-            return create_vertex_and_connect_by_captions(g, "quotation", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "quotation", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -915,7 +1007,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
         text: str | None = None,
         book: str | None = None,
         position: str | None = None,
-        status: str | None = None
+        status: str | None = None,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Update an existing quotation, found by caption.
@@ -924,6 +1017,11 @@ def register_graph_tools(mcp: FastMCP) -> None:
         current values. At least one field must be given.
         Valid statuses: new, suspended, processed.
         Use `change_caption` to rename a quotation.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             if status is not None:
@@ -938,7 +1036,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props = {k: v for k, v in props.items() if v is not None}
 
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "quotation", caption, props)
+            return update_vertex_properties_by_caption(g, "quotation", caption, props, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -973,11 +1071,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_scholarly_work(ctx: Context[ServerSession, AppContext], caption: str) -> dict[str, Any]:
-        """Create a scholarlyWork vertex (a modern academic study of the Bible)."""
+    def create_scholarly_work(ctx: Context[ServerSession, AppContext], caption: str, createdBy: str | None = None) -> dict[str, Any]:
+        """Create a scholarlyWork vertex (a modern academic study of the Bible).
+
+        `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+          claude:<model>; stored with `createdAt`, which the server sets.
+        """
         try:
             g = get_g(ctx)
-            return create_vertex_and_connect_by_captions(g, "scholarlyWork", {"caption": caption}, {}, {})
+            return create_vertex_and_connect_by_captions(g, "scholarlyWork", {"caption": caption}, {}, {}, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -997,6 +1099,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         caption: str,
         properties: dict[str, Any] | None = None,
         relationships: dict[str, list[str]] | None = None,
+        createdBy: str | None = None,
     ) -> dict[str, Any]:
         """
             Create a person vertex: an author or another historical or modern person.
@@ -1017,6 +1120,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             To link a receptionWork to its author use `create_relationship` with
             `writtenBy`, the work as source and the person as target: that edge label
             is not accepted here.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -1024,7 +1130,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
             props = {**(properties or {}), "caption": caption}
-            return create_vertex_and_connect_by_captions(g, "person", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "person", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1051,6 +1157,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         ctx: Context[ServerSession, AppContext],
         caption: str,
         properties: dict[str, Any],
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Update a person, found by caption.
@@ -1062,10 +1169,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
         Changing `shortName` does not rewrite the captions of the author's existing
         receptionPassages: `scripts/import_biblindex.py --update-captions --apply`
         does that for the imported ones.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "person", caption, properties)
+            return update_vertex_properties_by_caption(g, "person", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1101,6 +1213,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         caption: str,
         properties: dict[str, Any] | None = None,
         relationships: dict[str, list[str]] | None = None,
+        createdBy: str | None = None,
     ) -> dict[str, Any]:
         """
             Create a receptionWork vertex: a pre-critical work that receives Scripture
@@ -1139,6 +1252,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
             To link the work to its author (`writtenBy` to a person) use
             `create_relationship`: that edge label is not accepted here.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -1146,7 +1262,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
             props = {**(properties or {}), "caption": caption}
-            return create_vertex_and_connect_by_captions(g, "receptionWork", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "receptionWork", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1168,6 +1284,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         ctx: Context[ServerSession, AppContext],
         caption: str,
         properties: dict[str, Any],
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Update a reception work, found by caption.
@@ -1175,10 +1292,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
         Only the properties that are passed are changed; the ones left out keep their
         current values. See `create_reception_work` for the list of properties.
         Use `change_caption` to rename a reception work.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "receptionWork", caption, properties)
+            return update_vertex_properties_by_caption(g, "receptionWork", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1201,6 +1323,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         caption: str,
         properties: dict[str, Any] | None = None,
         relationships: dict[str, list[str]] | None = None,
+        createdBy: str | None = None,
     ) -> dict[str, Any]:
         """
             Create a receptionPassage vertex: a passage of a receptionWork that quotes
@@ -1247,6 +1370,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
             For `isParallelTo` (a passage parallel to another passage) use
             `create_relationship`: that edge label is not accepted here.
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -1254,7 +1380,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             edges_out = filter_direct_relationships(relationships or {})
             g = get_g(ctx)
             props = {**(properties or {}), "caption": caption}
-            return create_vertex_and_connect_by_captions(g, "receptionPassage", props, edges_out, edges_in)
+            return create_vertex_and_connect_by_captions(g, "receptionPassage", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1283,6 +1409,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         ctx: Context[ServerSession, AppContext],
         caption: str,
         properties: dict[str, Any],
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Update a reception passage, found by caption.
@@ -1290,10 +1417,15 @@ def register_graph_tools(mcp: FastMCP) -> None:
         Only the properties that are passed are changed; the ones left out keep their
         current values. See `create_reception_passage` for the list of properties.
         Use `change_caption` to rename a reception passage.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return update_vertex_properties_by_caption(g, "receptionPassage", caption, properties)
+            return update_vertex_properties_by_caption(g, "receptionPassage", caption, properties, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -1583,6 +1715,9 @@ def register_graph_tools(mcp: FastMCP) -> None:
             a failure marker in `failedDimensions`.
             The caption is made from the passage caption and analyzedAt:
             "<passage caption> @ <analyzedAt>".
+
+            `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
+              claude:<model>; stored with `createdAt`, which the server sets.
         """)
     def create_reception_passage_analysis(
         ctx: Context[ServerSession, AppContext],
@@ -1593,12 +1728,13 @@ def register_graph_tools(mcp: FastMCP) -> None:
         analyzedAt: str | None = None,
         properties: dict[str, Any] | None = None,
         runCaption: str | None = None,
+        createdBy: str | None = None,
     ) -> dict[str, Any]:
         try:
             g = get_g(ctx)
             return create_analysis(
                 g, passageCaption, analyst, classificationVersion, analyzedAt,
-                classification, properties, runCaption,
+                classification, properties, runCaption, createdBy,
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -1631,6 +1767,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
         classificationVersion: str | None = None,
         analyzedAt: str | None = None,
         properties: dict[str, Any] | None = None,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """
         Correct a reception passage analysis, found by caption.
@@ -1642,11 +1779,17 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
         A classification under another version, or by another analyst, is a new
         analysis: create it instead of overwriting this one.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
             return update_analysis(
-                g, caption, classification, analyst, classificationVersion, analyzedAt, properties
+                g, caption, classification, analyst, classificationVersion, analyzedAt, properties,
+                journal_for(correction),
             )
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -2092,15 +2235,21 @@ def register_graph_tools(mcp: FastMCP) -> None:
         ctx: Context[ServerSession, AppContext],
         notionCaption: str,
         notionGroupCaption: str,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Move a notion to another notion group. Both are identified by caption.
 
         Removes any existing incoming `contains` edges from notionGroups to the notion,
         then creates a new `contains` edge from the target notionGroup to the notion.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
         """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.move_notion_to_group(g, notionCaption, notionGroupCaption)
+            return gremlin_helpers.move_notion_to_group(g, notionCaption, notionGroupCaption, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())
 
@@ -2108,11 +2257,18 @@ def register_graph_tools(mcp: FastMCP) -> None:
     def change_caption(
         ctx: Context[ServerSession, AppContext],
         oldCaption: str,
-        newCaption: str
+        newCaption: str,
+        correction: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Change entity caption."""
+        """Change entity caption.
+
+        `correction` — {by, description}, only when this change fixes an error: it is then
+          journaled on each correctable vertex it changes (correctionLog, correctedFields, …;
+          theo-research docs/correctable-entities.md). `by`: user:<login>, script:<script>@<run
+          caption> or claude:<model>. Leave it out for ordinary work.
+        """
         try:
             g = get_g(ctx)
-            return gremlin_helpers.change_caption(g, oldCaption, newCaption)
+            return gremlin_helpers.change_caption(g, oldCaption, newCaption, journal_for(correction))
         except Exception:
             raise ToolError(traceback.format_exc())

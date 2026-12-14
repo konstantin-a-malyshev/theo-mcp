@@ -362,3 +362,32 @@ RECEPTION_PASSAGE_ENUMS: dict[str, set[str]] = {
     "certainty": {"certain", "uncertain"},
     "verificationStatus": {"checked", "unchecked", "error"},
 }
+
+# Correctable vertices (theo-research, `docs/correctable-entities.md`): content that may be found
+# wrong and fixed. Each records who made it and when, and a journal of its corrections, a
+# correction being a change its caller declares a fix by passing `correction`. These properties are
+# the server's to write (corrections.py), never accepted in `properties`.
+CORRECTABLE_LABELS: frozenset[str] = frozenset({
+    "notion", "notionGroup", "interpretation", "receptionPassage", "receptionPassageAnalysis",
+    "receptionWork", "person", "scholarlyWork", "quotation", "verseGroup",
+})
+CORRECTION_PROPS: tuple[str, ...] = (
+    "createdAt",        # ISO 8601 UTC, set when the vertex is created
+    "createdBy",        # actor, from the create tool's `createdBy`
+    "correctedAt",      # time of the last correction
+    "correctedBy",      # actor of the last correction
+    "correctionCount",  # number of entries in the journal
+    "correctedFields",  # every field ever corrected, ", "-joined, in order of first appearance
+    "correctionLog",    # the journal, append-only Markdown
+)
+# Fields whose changes are service, not content: never listed as corrected.
+CORRECTION_SERVICE_FIELDS: dict[str, frozenset[str]] = {
+    "quotation": frozenset({"status"}),
+    "receptionPassageAnalysis": frozenset({
+        "reviewStatus", "reviewer", "reviewedAt", "reviewNote", "failedDimensions",
+    }),
+}
+# Vertex types whose edges to a correctable vertex are service: a run's record of its work.
+CORRECTION_SERVICE_ENDS: frozenset[str] = frozenset({
+    "receptionPassageAnalysisRun", "interpretationBuildRun", "notionBuildRun",
+})

@@ -1932,3 +1932,77 @@ async def test_notion_build_run_lifecycle(mcp_session):
         await mcp_session.call_tool("delete_notion_group_by_caption", {"caption": group})
         for caption in (later, earlier):
             await mcp_session.call_tool("delete_interpretation_by_caption", {"caption": caption})
+
+
+@pytest.mark.anyio
+async def test_corrections(mcp_session):
+    """createdAt / createdBy on creation; a declared correction journaled at both ends of an
+    edge; ordinary changes left out of the journal; merge carries the absorbed journal."""
+    stamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    a, b, c = (f"test_corrections_{x}_{stamp}" for x in "ABC")
+    by = "user:test"
+
+    async def call(tool, args):
+        result = await mcp_session.call_tool(tool, args)
+        assert not result.isError, result.content
+        return result.structuredContent
+
+    async def notion(caption):
+        return await call("get_notion_by_caption", {"caption": caption})
+
+    try:
+        created = (await call("create_notion", {"caption": a, "createdBy": by}))["created"]
+        assert created["createdBy"] == by and created["createdAt"].endswith("Z")
+        assert created["correctionCount"] == 0
+        await call("create_notion", {"caption": b})
+        await call("create_notion", {"caption": c})
+
+        # ordinary work: no journal
+        await call("update_notion", {"caption": a, "properties": {"description": "first"}})
+        assert "correctionLog" not in await notion(a)
+
+        # the journal's fields are the server's
+        refused = await mcp_session.call_tool(
+            "update_notion", {"caption": a, "properties": {"correctionCount": 5}})
+        assert refused.isError
+
+        # a declared correction of a property
+        out = await call("update_notion", {"caption": a, "properties": {"description": "second"},
+                                           "correction": {"by": by, "description": "Wrong claim."}})
+        assert out["corrections"][0]["fields"] == ["description"]
+        read = await notion(a)
+        assert read["correctionCount"] == 1 and read["correctedBy"] == by
+        assert read["correctionLog"].endswith("· user:test · description\nWrong claim.")
+
+        # an edge, journaled at both ends, each from its side
+        await call("create_relationship", {
+            "relationship": "isSupportedBy", "sourceCaption": a, "targetCaption": b,
+            "correction": {"by": by, "description": "Missing support."}})
+        read_a, read_b = await notion(a), await notion(b)
+        assert read_a["correctedFields"] == "description, edges:isSupportedBy"
+        assert f'+ isSupportedBy "{b}"' in read_a["correctionLog"]
+        assert read_b["correctedFields"] == "edges:supports"
+        assert f'+ supports "{a}"' in read_b["correctionLog"]
+
+        await call("set_relationship_reasons", {"relationships": [{
+            "relationship": "isSupportedBy", "sourceCaption": a, "targetCaption": b, "reason": "why"}],
+            "correction": {"by": by, "description": "Reason given."}})
+        assert f'~ isSupportedBy "{b}" · reason: — → "why"' in (await notion(a))["correctionLog"]
+
+        # a rename keeps the old caption
+        await call("change_caption", {"oldCaption": c, "newCaption": c + "+",
+                                      "correction": {"by": by, "description": "Typo."}})
+        c += "+"
+        assert "caption: " in (await notion(c))["correctionLog"]
+
+        # merge: the absorbed journal is carried over
+        out = await call("merge_vertices", {"type": "notion", "targetCaption": b, "sourceCaptions": [c],
+                                            "correction": {"by": by, "description": "Duplicate."}})
+        read_b = await notion(b)
+        assert "merged" in read_b["correctedFields"].split(", ")
+        assert "> " in read_b["correctionLog"] and read_b["correctionCount"] == 3
+        c = None
+    finally:
+        for caption in (a, b, c):
+            if caption:
+                await mcp_session.call_tool("delete_notion_by_caption", {"caption": caption})

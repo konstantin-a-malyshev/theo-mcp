@@ -18,6 +18,7 @@ from .schema import (
 )
 from .validation import normalize_label, normalize_edge_label, validate_and_fix_properties
 from . import reception_classification as rc
+from .corrections import Journal, created_props, quote_journal
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +212,7 @@ def create_vertex_and_connect_by_captions(
     edges_out : dict[str, list[str]] | None = None,
     edges_in  : dict[str, list[str]] | None = None,
     reasons: dict[str, str] | None = None,
+    created_by: str | None = None,
 ) -> dict[str, Any]:
     """
     Create a vertex, then connect it to existing vertices identified by their *captions*.
@@ -218,6 +220,7 @@ def create_vertex_and_connect_by_captions(
     - edges_out: new -> targets
     - edges_in:  sources -> new
     - reasons: caption of the other end -> `reason` kept on the supports / challenges edge to it
+    - created_by: the actor stored as `createdBy` on a correctable vertex
     """
     reasons = reasons or {}
     ends = {c for d in (edges_out, edges_in) for cs in (d or {}).values() for c in cs}
@@ -229,7 +232,7 @@ def create_vertex_and_connect_by_captions(
                 if cap in reasons:
                     check_edge_reason(edge_label, reasons[cap])
 
-    created = create_vertex(g, label=label, properties=properties)["created"]
+    created = create_vertex(g, label=label, properties=properties, created_by=created_by)["created"]
     new_internal_id = int(created["internal_id"])
 
     results: dict[str, Any] = {"created": created, "edges_created": []}
@@ -275,9 +278,13 @@ def is_vertex_existing_by_caption(
     return bool(t.limit(1).id_().toList())
 
 
-def create_vertex(g: GraphTraversalSource, label: str, properties: dict[str, Any]) -> dict[str, Any]:
+def create_vertex(
+    g: GraphTraversalSource, label: str, properties: dict[str, Any], created_by: str | None = None,
+) -> dict[str, Any]:
+    """Create a vertex; a correctable one also gets `createdAt` (now) and `createdBy`."""
     label = normalize_label(label)
     props = validate_and_fix_properties(label, properties, require_required=True)
+    props.update(created_props(label, created_by))
 
     if is_vertex_existing_by_caption(g, props["caption"], label):
         raise ValueError(f"Vertex already exists: label={label} caption={props['caption']}")
@@ -410,11 +417,31 @@ def check_edge_reason(edge_label: str, reason: Any, source_label: str | None = N
     return reason.strip()
 
 
+def incoming_name(edge_label: str) -> str:
+    """An edge's name as its target vertex reads it (`isSupportedBy` -> `supports`)."""
+    return direct_reverse_mapping.get(edge_label, read_only_reverse_mapping.get(edge_label, edge_label))
+
+
+def journal_edge(
+    journal: Journal | None, sign: str, edge_label: str,
+    source: dict[str, Any], target: dict[str, Any], reason: Any = None, old_reason: Any = None,
+) -> None:
+    """Note an edge change at both ends, each seeing it from its side; `source` / `target`
+    are {internal_id, label, caption}."""
+    if journal is None:
+        return
+    journal.edge(source["internal_id"], source["label"], target["label"], sign, edge_label,
+                 target.get("caption", ""), reason, old_reason)
+    journal.edge(target["internal_id"], target["label"], source["label"], sign, incoming_name(edge_label),
+                 source.get("caption", ""), reason, old_reason)
+
+
 def create_edge(
     g: GraphTraversalSource, edge_label: str, source_vertex_id: int, target_vertex_id: int,
-    reason: str | None = None,
+    reason: str | None = None, journal: Journal | None = None,
 ) -> dict[str, Any]:
-    """Connect two existing vertices with an edge; `reason` (see check_edge_reason) is kept on it."""
+    """Connect two existing vertices with an edge; `reason` (see check_edge_reason) is kept on it.
+    With a `journal`, the edge is noted at both ends as a correction."""
     e = normalize_edge_label(edge_label)
     source = get_vertex_by_id(g, source_vertex_id)
     target = get_vertex_by_id(g, target_vertex_id)
@@ -427,6 +454,8 @@ def create_edge(
     if reason is not None:
         t = t.property("reason", reason)
     t.iterate()
+    journal_edge(journal, "+", e, {**source, "internal_id": source_vertex_id},
+                 {**target, "internal_id": target_vertex_id}, reason)
 
     return {
         "edge_created": {
@@ -548,30 +577,52 @@ def get_subgraph_by_captions(g: GraphTraversalSource, captions: list[str]) -> di
     }
 
 
-def change_caption(g: GraphTraversalSource, old_caption: str, new_caption: str) -> dict[str, Any]:
-    """Change the caption of a vertex."""
+def caption_note(old_caption: str, new_caption: str) -> str:
+    """The journal line that keeps a vertex's former caption."""
+    return f'caption: "{old_caption}" → "{new_caption}"'
+
+
+def change_caption(
+    g: GraphTraversalSource, old_caption: str, new_caption: str, journal: Journal | None = None,
+) -> dict[str, Any]:
+    """Change the caption of a vertex; with a `journal`, as a correction."""
     vertex = get_unique_vertex_by_caption(g, old_caption)
     g.V(vertex["internal_id"]).property("caption", new_caption).iterate()
-    return {"updated": True, "internal_id": vertex["internal_id"], "new_caption": new_caption}
+    out: dict[str, Any] = {"updated": True, "internal_id": vertex["internal_id"], "new_caption": new_caption}
+    if journal is not None:
+        if new_caption != old_caption:
+            journal.field(vertex["internal_id"], vertex["label"], "caption",
+                          caption_note(old_caption, new_caption))
+        out["corrections"] = journal.write(g)
+    return out
 
 def update_vertex_properties_by_caption(
     g: GraphTraversalSource,
     label: str,
     caption: str,
     properties: dict[str, Any],
+    journal: Journal | None = None,
 ) -> dict[str, Any]:
-    """Update properties of the unique vertex with the given caption and label."""
+    """Update properties of the unique vertex with the given caption and label.
+    With a `journal`, the properties whose value changes are journaled as a correction."""
     label = normalize_label(label)
     props = validate_and_fix_properties(label, properties, require_required=False)
     if not props:
         raise ValueError("No properties to update")
 
     id = get_unique_vertex_id_by_caption(g, caption, label)
+    current = get_vertex_by_id(g, id) if journal is not None else {}
     t = g.V(id)
     for k, v in props.items():
         t = t.property(k, v)
     t.iterate()
-    return read_vertex_with_edges(g, id)
+    if journal is None:
+        return read_vertex_with_edges(g, id)
+    for k, v in props.items():
+        if current.get(k) != v:
+            journal.field(id, label, k)
+    written = journal.write(g)
+    return {**read_vertex_with_edges(g, id), "corrections": written}
 
 def get_unique_vertex_id_by_caption(g: GraphTraversalSource, caption: str, label: str) -> int:
     """Return the unique vertex id for a given caption and label, or raise."""
@@ -713,14 +764,24 @@ def count_vertices(g: GraphTraversalSource, types: list[str] | None = None) -> i
 
 
 def move_notion_to_group(
-    g: GraphTraversalSource, notion_caption: str, notion_group_caption: str
+    g: GraphTraversalSource, notion_caption: str, notion_group_caption: str,
+    journal: Journal | None = None,
 ) -> dict[str, Any]:
     """Move a notion to another notionGroup. Removes any existing incoming
     `contains` edges from notionGroups and adds a `contains` edge from the
-    target group to the notion.
+    target group to the notion. With a `journal`, as a correction.
     """
     notion_id = get_unique_vertex_id_by_caption(g, notion_caption, "notion")
     group_id = get_unique_vertex_id_by_caption(g, notion_group_caption, "notionGroup")
+    notion = {"internal_id": notion_id, "label": "notion", "caption": notion_caption}
+    stayed = False
+    if journal is not None:
+        for old in (g.V(notion_id).in_("contains").hasLabel("notionGroup")
+                    .project("internal_id", "caption").by(T.id).by(__.values("caption")).toList()):
+            if old["internal_id"] == group_id:
+                stayed = True
+            else:
+                journal_edge(journal, "-", "contains", {**old, "label": "notionGroup"}, notion)
 
     removed = (
         g.V(notion_id)
@@ -737,14 +798,17 @@ def move_notion_to_group(
         .iterate()
     )
 
-    create_edge(g, "contains", group_id, notion_id)
+    create_edge(g, "contains", group_id, notion_id, journal=None if stayed else journal)
 
-    return {
+    out: dict[str, Any] = {
         "moved": True,
         "notion": {"caption": notion_caption, "internal_id": notion_id},
         "notionGroup": {"caption": notion_group_caption, "internal_id": group_id},
         "removed_previous_group_edges": int(removed),
     }
+    if journal is not None:
+        out["corrections"] = journal.write(g)
+    return out
 
 
 
@@ -1291,6 +1355,7 @@ def create_reception_passage_analysis(
     classification: dict[str, Any] | None = None,
     properties: dict[str, Any] | None = None,
     run_caption: str | None = None,
+    created_by: str | None = None,
 ) -> dict[str, Any]:
     """Create an analysis and link it to its passage (`analysis -analyzes-> passage`)
     and, with `run_caption`, to its run (`run -contains-> analysis`).
@@ -1317,7 +1382,7 @@ def create_reception_passage_analysis(
     if failed:
         props["failedDimensions"] = failed
 
-    created = create_vertex(g, ANALYSIS_LABEL, props)["created"]
+    created = create_vertex(g, ANALYSIS_LABEL, props, created_by=created_by)["created"]
     new_id = int(created["internal_id"])
     create_edge(g, ANALYSIS_EDGE, new_id, passage_id)
     if run_id is not None:
@@ -1333,8 +1398,10 @@ def update_reception_passage_analysis(
     classification_version: str | None = None,
     analyzed_at: str | None = None,
     properties: dict[str, Any] | None = None,
+    journal: Journal | None = None,
 ) -> dict[str, Any]:
     """Change some fields of an analysis; a None or "" value clears a dimension or extra.
+    With a `journal`, the fields whose value changes are journaled as a correction.
 
     `failedDimensions` is recomputed from the dimensions the analysis ends up
     with. A new `analyzedAt` renames the analysis, because the caption carries it.
@@ -1392,7 +1459,16 @@ def update_reception_passage_analysis(
         t.iterate()
     if drops:
         g.V(id).properties(*drops).drop().iterate()
-    return read_reception_passage_analysis(g, id)
+    if journal is None:
+        return read_reception_passage_analysis(g, id)
+    for k, v in sets.items():
+        if current.get(k) != v:
+            journal.field(id, ANALYSIS_LABEL, k,
+                          caption_note(caption, v) if k == "caption" else None)
+    for k in drops:
+        journal.field(id, ANALYSIS_LABEL, k)
+    written = journal.write(g)
+    return {**read_reception_passage_analysis(g, id), "corrections": written}
 
 
 def list_reception_passage_analyses(
@@ -2012,12 +2088,30 @@ def _attach_edge(g: GraphTraversalSource, vertex_id: int, edge: dict[str, Any]) 
     t.iterate()
 
 
+def _journal_moved(
+    journal: Journal | None, edge: dict[str, Any], from_vertex: dict[str, Any],
+    to_vertex: dict[str, Any] | None,
+) -> None:
+    """Note an edge of `from_vertex` (as `_vertex_edges` gives it) taken away from it and, unless
+    `to_vertex` is None, given to `to_vertex`: at the vertices and at the other end."""
+    if journal is None:
+        return
+    other = {"internal_id": edge["other"], "label": edge["otherType"], "caption": edge["otherCaption"]}
+    reason = edge["properties"].get("reason")
+    for sign, vertex in (("-", from_vertex), ("+", to_vertex)):
+        if vertex is None:
+            continue
+        ends = (vertex, other) if edge["direction"] == "out" else (other, vertex)
+        journal_edge(journal, sign, edge["label"], *ends, reason=reason if sign == "+" else None)
+
+
 def merge_vertices(
     g: GraphTraversalSource,
     label: str,
     target_caption: str,
     source_captions: list[str],
     description: str | None = None,
+    journal: Journal | None = None,
 ) -> dict[str, Any]:
     """Move every edge of the source vertices to the target, then delete the sources.
 
@@ -2040,6 +2134,7 @@ def merge_vertices(
     target_id = get_unique_vertex_id_by_caption(g, target_caption, label)
     source_ids = [get_unique_vertex_id_by_caption(g, c, label) for c in captions]
     merged = {target_id, *source_ids}
+    target = {"internal_id": target_id, "label": label, "caption": target_caption}
 
     def is_group_edge(edge: dict[str, Any]) -> bool:
         return (
@@ -2055,26 +2150,37 @@ def merge_vertices(
     skipped: list[dict[str, Any]] = []
     for source_id, source_caption in zip(source_ids, captions):
         for edge in _vertex_edges(g, source_id):
+            source = {"internal_id": source_id, "label": label, "caption": source_caption}
             if edge["other"] in merged:
                 reason = "between the merged vertices"
             elif _edge_key(edge) in have:
                 reason = "the target has it"
+                _journal_moved(journal, edge, source, None)
             elif is_group_edge(edge) and grouped:
                 reason = "the target is in a group already"
+                _journal_moved(journal, edge, source, None)
             else:
                 _attach_edge(g, target_id, edge)
                 have.add(_edge_key(edge))
                 grouped = grouped or is_group_edge(edge)
                 moved.append({"from": source_caption, **_edge_view(edge)})
+                _journal_moved(journal, edge, source, target)
                 continue
             skipped.append({"from": source_caption, **_edge_view(edge), "reason": reason})
 
     if description is not None:
+        if journal is not None and get_vertex_by_id(g, target_id).get("description") != description:
+            journal.field(target_id, label, "description")
         g.V(target_id).property("description", description).iterate()
+    if journal is not None:
+        logs = [g.V(i).coalesce(__.values("correctionLog"), __.constant("")).next() for i in source_ids]
+        journal.field(target_id, label, "merged")
+        journal.note(target_id, label, [line for c, log in zip(captions, logs)
+                                        for line in quote_journal(c, log)])
     for source_id in source_ids:
         g.V(source_id).drop().iterate()
 
-    return {
+    out: dict[str, Any] = {
         "merged": True,
         "label": label,
         "target": target_caption,
@@ -2082,6 +2188,9 @@ def merge_vertices(
         "edgesMoved": moved,
         "edgesSkipped": skipped,
     }
+    if journal is not None:
+        out["corrections"] = journal.write(g)
+    return out
 
 
 def move_relationships(
@@ -2089,8 +2198,10 @@ def move_relationships(
     source_caption: str,
     target_caption: str,
     relationships: list[dict[str, str]],
+    journal: Journal | None = None,
 ) -> dict[str, Any]:
     """Move the given edges from one vertex to another, properties included.
+    With a `journal`, as a correction of both vertices and of the other ends.
 
     Each item is `{relationship, otherCaption}`, the relationship named as it reads
     from the source vertex (`isSupportedBy` outgoing, `isReferredBy` incoming, ...).
@@ -2135,28 +2246,33 @@ def move_relationships(
         for edge in matching:
             if _edge_key(edge) in have:
                 skipped.append({**_edge_view(edge), "reason": "the target has it"})
+                _journal_moved(journal, edge, source, None)
                 continue
             _attach_edge(g, target_id, edge)
             have.add(_edge_key(edge))
             moved.append(_edge_view(edge))
+            _journal_moved(journal, edge, source, target)
         t = g.V(source_id).outE(label) if direction == "out" else g.V(source_id).inE(label)
         end = __.inV() if direction == "out" else __.outV()
         t.where(end.hasId(other_id)).drop().iterate()
 
-    return {
+    out: dict[str, Any] = {
         "source": source_caption,
         "target": target_caption,
         "edgesMoved": moved,
         "edgesSkipped": skipped,
     }
+    if journal is not None:
+        out["corrections"] = journal.write(g)
+    return out
 
 
 def delete_relationships(
-    g: GraphTraversalSource, relationships: list[dict[str, str]]
+    g: GraphTraversalSource, relationships: list[dict[str, str]], journal: Journal | None = None,
 ) -> list[dict[str, Any]]:
     """Delete all edges of each `{relationship, sourceCaption, targetCaption}`.
     Every caption is found before anything is deleted; an edge that is not there
-    counts as 0 deleted."""
+    counts as 0 deleted. With a `journal`, the deletions are journaled as a correction."""
     resolved = []
     for item in relationships:
         missing = {"relationship", "sourceCaption", "targetCaption"} - set(item)
@@ -2165,22 +2281,26 @@ def delete_relationships(
         resolved.append((
             item,
             normalize_edge_label(item["relationship"]),
-            get_unique_vertex_by_caption(g, item["sourceCaption"])["internal_id"],
-            get_unique_vertex_by_caption(g, item["targetCaption"])["internal_id"],
+            get_unique_vertex_by_caption(g, item["sourceCaption"]),
+            get_unique_vertex_by_caption(g, item["targetCaption"]),
         ))
     out = []
-    for item, label, source_id, target_id in resolved:
+    for item, label, source, target in resolved:
+        source_id, target_id = source["internal_id"], target["internal_id"]
         def edges() -> Any:
             return g.V(source_id).outE(label).where(__.inV().hasId(target_id))
         count = int(edges().count().next())
         if count:
             edges().drop().iterate()
+            journal_edge(journal, "-", label, source, target)
         out.append({
             "relationship": label,
             "sourceCaption": item["sourceCaption"],
             "targetCaption": item["targetCaption"],
             "deleted_edges": count,
         })
+    if journal is not None:
+        journal.write(g)
     return out
 
 
@@ -2584,7 +2704,9 @@ def list_notion_build_runs(g: GraphTraversalSource, offset: int = 0, limit: int 
     return {"total": total, "offset": offset, "limit": limit, "runs": runs}
 
 
-def set_relationship_reasons(g: GraphTraversalSource, items: list[dict[str, str]]) -> dict[str, Any]:
+def set_relationship_reasons(
+    g: GraphTraversalSource, items: list[dict[str, str]], journal: Journal | None = None,
+) -> dict[str, Any]:
     """Store `reason` on existing edges that may carry one (see check_edge_reason).
 
     Each item: relationship, sourceCaption, targetCaption, reason (as `create_relationships`).
@@ -2607,11 +2729,16 @@ def set_relationship_reasons(g: GraphTraversalSource, items: list[dict[str, str]
             raise ValueError(
                 f"Expected one {label} edge {item['sourceCaption']} -> {item['targetCaption']}, found {found}"
             )
-        plan.append((edge, reason))
+        plan.append((edge, reason, label, source, target))
     changed = 0
-    for edge, reason in plan:
+    for edge, reason, label, source, target in plan:
         if edge().has("reason", reason).count().next():
             continue
+        old = edge().coalesce(__.values("reason"), __.constant("")).next()
         edge().property("reason", reason).iterate()
+        journal_edge(journal, "~", label, source, target, reason, old)
         changed += 1
-    return {"edgesChecked": len(plan), "edgesChanged": changed}
+    out: dict[str, Any] = {"edgesChecked": len(plan), "edgesChanged": changed}
+    if journal is not None:
+        out["corrections"] = journal.write(g)
+    return out

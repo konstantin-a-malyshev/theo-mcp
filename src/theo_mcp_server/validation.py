@@ -12,6 +12,7 @@ from .schema import (
     REQUIRED_PROPS,
 )
 from .reception_classification import is_dimension_property
+from .corrections import refuse_correction_props
 
 # Properties stored as integers, per label.
 INT_PROPS: dict[str, tuple[str, ...]] = {
@@ -122,6 +123,7 @@ def normalize_edge_label(edge_label: str) -> str:
 def validate_and_fix_properties(label: str, props: dict[str, Any], require_required: bool = True) -> dict[str, Any]:
     allowed = ALLOWED_PROPS[label]
     required = REQUIRED_PROPS[label]
+    refuse_correction_props(props)
 
     unknown = set(props.keys()) - allowed
     if label == "receptionPassageAnalysis":
