@@ -55,6 +55,7 @@ from gremlin_python.process.traversal import P, T
 
 from theo_mcp_server.gremlin_client import _is_closed_connection_error, get_g_for_tests
 from theo_mcp_server.schema import LOCUS_LEVELS
+from theo_mcp_server.corrections import created_props
 from theo_mcp_server.validation import validate_and_fix_properties
 
 SOURCE = "biblindex"
@@ -522,9 +523,20 @@ def chunks(items: list[Any], size: int) -> Iterator[list[Any]]:
         yield items[start : start + size]
 
 
+# `createdBy` of the vertices this import makes: it has no run vertex to name
+ACTOR = "script:import_biblindex.py"
+CREATED_WEIGHT = 200
+
+
+def new_props(label: str, props: dict[str, Any]) -> dict[str, Any]:
+    """Validated properties plus `createdAt` / `createdBy`, which the server's create tools would
+    set and the writes here, going straight to the graph, have to set themselves."""
+    return {**props, **created_props(label, ACTOR)}
+
+
 def estimate_props(props: dict[str, Any]) -> int:
-    """Rough bytecode weight of one `property(key, value)` chain."""
-    return sum(len(key) + len(str(value)) + 24 for key, value in props.items())
+    """Rough bytecode weight of one `property(key, value)` chain, with those `new_props` adds."""
+    return CREATED_WEIGHT + sum(len(key) + len(str(value)) + 24 for key, value in props.items())
 
 
 def size_chunks(
@@ -555,7 +567,7 @@ def create_vertices(
     t = g
     for props in batch:
         t = t.add_v(label).property("type", label)
-        for key, value in props.items():
+        for key, value in new_props(label, props).items():
             t = t.property(key, value)
     t.iterate()
 
@@ -621,7 +633,7 @@ def create_passages_with_edges(
     for i, item in enumerate(batch):
         passage = f"p{i}"
         t = t.add_v("receptionPassage").property("type", "receptionPassage")
-        for key, value in item["props"].items():
+        for key, value in new_props("receptionPassage", item["props"]).items():
             t = t.property(key, value)
         t = t.as_(passage)
         t = t.V(item["work_id"]).as_(f"w{i}").add_e("contains").from_(f"w{i}").to(passage)
