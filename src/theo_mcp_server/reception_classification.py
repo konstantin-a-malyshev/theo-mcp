@@ -77,10 +77,11 @@ def dimension_sort_key(dimension_id: str) -> tuple[int, str]:
 # --- analyst, time, version ----------------------------------------------------
 
 # `human:<name>` or
-# `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>]`.
+# `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>]
+# [; skillDate=<date of the skill version>]`.
 ANALYST_FORMAT = (
     "human:<name>  or  ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>]"
-    "[; effort=<level>], "
+    "[; effort=<level>][; skillDate=<YYYY-MM-DD>], "
     "e.g. 'human:Jane Doe' or "
     "'ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95'"
 )
@@ -90,6 +91,7 @@ _AI = re.compile(
     r"; model=(?P<model>[A-Za-z0-9._:/-]+)"
     r"(?:; skill=(?P<skill>[A-Za-z0-9._-]+)@(?P<skill_version>[A-Za-z0-9._+-]+))?"
     r"(?:; effort=(?P<effort>[a-z]+))?"
+    r"(?:; skillDate=(?P<skill_date>\d{4}-\d{2}-\d{2}))?"
 )
 
 

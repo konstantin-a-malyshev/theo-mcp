@@ -43,7 +43,7 @@ from theo_mcp_server import gremlin_helpers
 def register_graph_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
-    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, reasons: dict[str, str] | None = None, createdBy: str | None = None) -> dict[str, Any]:
+    def create_notion(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, reasons: dict[str, str] | None = None, createdBy: str | None = None, analyst: str | None = None) -> dict[str, Any]:
         """
             Create a notion vertex.
 
@@ -71,6 +71,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
             `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
               claude:<model>; stored with `createdAt`, which the server sets.
+
+            `analyst` — who wrote its text, format as in `create_reception_passage_analysis`.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -80,6 +82,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
+            if analyst is not None:
+                props["analyst"] = analyst
             return create_vertex_and_connect_by_captions(g, "notion", props, edges_out, edges_in, reasons, createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -90,7 +94,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             Update a notion, found by caption.
 
             Only the properties that are passed are changed: `description` (what the notion claims
-            and where it ends) and `quotation`. Use `change_caption` to rename a notion, and the
+            and where it ends), `quotation` and `analyst`. Use `change_caption` to rename a notion, and the
             relationship tools to change its edges.
 
             `correction` — {by, description}, only when this change fixes an error: it is then
@@ -107,7 +111,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             raise ToolError(traceback.format_exc())
 
     @mcp.tool()
-    def create_interpretation(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, createdBy: str | None = None) -> dict[str, Any]:
+    def create_interpretation(ctx: Context[ServerSession, AppContext], caption: str, description: str | None = None, relationships: dict[str, list[str]] | None = None, createdBy: str | None = None, analyst: str | None = None) -> dict[str, Any]:
         """
             Create an interpretation: one reading of a verse or a group of verses, what church
             writers read into those words, whoever holds it. Writers who read the verse alike
@@ -130,6 +134,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
 
             `createdBy` — who creates it: user:<login>, script:<script>@<run caption> or
               claude:<model>; stored with `createdAt`, which the server sets.
+
+            `analyst` — who wrote its text, format as in `create_reception_passage_analysis`.
         """
         try:
             edges_in = filter_backward_relationships(relationships or {})
@@ -139,6 +145,8 @@ def register_graph_tools(mcp: FastMCP) -> None:
             props: dict[str, Any] = {"caption": caption}
             if description is not None:
                 props["description"] = description
+            if analyst is not None:
+                props["analyst"] = analyst
             return create_vertex_and_connect_by_captions(g, "interpretation", props, edges_out, edges_in, created_by=createdBy)
         except Exception:
             raise ToolError(traceback.format_exc())
@@ -146,7 +154,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     def update_interpretation(ctx: Context[ServerSession, AppContext], caption: str, properties: dict[str, Any], correction: dict[str, str] | None = None) -> dict[str, Any]:
         """
-            Update an interpretation, found by caption: only `description` can be passed.
+            Update an interpretation, found by caption: only `description` and `analyst` can be passed.
             Use `change_caption` to rename it, and the relationship tools to change its edges.
 
             `correction` — {by, description}, only when this change fixes an error: it is then
@@ -1628,7 +1636,7 @@ def register_graph_tools(mcp: FastMCP) -> None:
             - passageCaption — exact caption of the receptionPassage
             - analyst — who made the analysis, in one of two forms:
               `human:<name>`, e.g. "human:Jane Doe"
-              `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>]`, e.g.
+              `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>][; skillDate=<YYYY-MM-DD>]`, e.g.
               "ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95".
               The model id is the exact one, with its version. The skill version is the
               short git commit of the skill's folder in its repository

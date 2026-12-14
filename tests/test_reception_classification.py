@@ -179,6 +179,11 @@ def test_classification_view():
         ("ai:claude-code; model=claude-opus-5-5; effort=", None),
         ("Claude", None),
         ("ai:claude-code", None),
+        (
+            "ai:claude-code; model=claude-sonnet-5-5; skill=analyze-reception-passage@795ca95; effort=low; skillDate=2026-12-01",
+            "ai:claude-code; model=claude-sonnet-5-5; skill=analyze-reception-passage@795ca95; effort=low; skillDate=2026-12-01",
+        ),
+        ("ai:claude-code; model=m; skill=x@1; skillDate=yesterday", None),
         ("ai:claude-code; skill=x@1", None),
         ("human:", None),
     ],

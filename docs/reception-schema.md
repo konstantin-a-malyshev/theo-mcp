@@ -352,8 +352,10 @@ are the material for the next revision of the classification.
 **Analyst.** One reference field, not split, in one of two forms:
 
 - `human:<name>` — `human:Jane Doe`;
-- `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>]` —
-  `ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95`.
+- `ai:<agent>; model=<model id>[; skill=<skill name>@<skill version>][; effort=<level>][; skillDate=<YYYY-MM-DD>]` —
+  `ai:claude-code; model=claude-opus-5-5; skill=refine-reception-classification@795ca95; skillDate=2026-12-01`.
+  `skillDate` is the date of the commit named by the skill version; it comes last, so that
+  substring searches by skill version and effort stay as they were.
   The model id is the exact one, version included. Skills carry no version
   number, so the skill version is the short git commit of the skill's folder
   (`git log -1 --format=%h -- skills/refine-reception-classification`), with

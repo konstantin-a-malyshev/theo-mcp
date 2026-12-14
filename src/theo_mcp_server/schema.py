@@ -220,7 +220,7 @@ RECEPTION_PASSAGE_ANALYSIS_RUN_PROPS: set[str] = {
 # person who holds it, when that is one known person. A notion (an idea not bound to
 # a verse) `-isSupportedBy->` / `-isChallengedBy->` the interpretations it rests on.
 # `description`: Claim / Includes / Not, what belongs to it and what does not.
-INTERPRETATION_PROPS: set[str] = {"caption", "description"}
+INTERPRETATION_PROPS: set[str] = {"caption", "description", "analyst"}
 
 # One batch run that turns the meanings of analyses (their `referenceExegesis`) into
 # interpretations, made by theo-research's `build_interpretations.py`, with the edges
@@ -316,7 +316,7 @@ ANALYSIS_REVIEW_FIELDS: tuple[str, ...] = ("reviewer", "reviewedAt", "reviewNote
 RUN_STATUSES: tuple[str, ...] = ("running", "completed", "interrupted")
 
 ALLOWED_PROPS: dict[str, set[str]] = {
-    "notion": {"caption", "description", "quotation"},
+    "notion": {"caption", "description", "quotation", "analyst"},
     "interpretation": INTERPRETATION_PROPS,
     "person": PERSON_PROPS,
     "scholarlyWork": {"caption"},

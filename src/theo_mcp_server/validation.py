@@ -11,7 +11,7 @@ from .schema import (
     RECEPTION_PASSAGE_ENUMS,
     REQUIRED_PROPS,
 )
-from .reception_classification import is_dimension_property
+from .reception_classification import is_dimension_property, normalize_analyst
 from .corrections import refuse_correction_props
 
 # Properties stored as integers, per label.
@@ -151,6 +151,10 @@ def validate_and_fix_properties(label: str, props: dict[str, Any], require_requi
     for k in BOOL_PROPS.get(label, ()):
         if k in out and out[k] is not None:
             out[k] = _coerce_bool(k, out[k])
+
+    # who wrote the vertex's text, format as in the analyses
+    if label in ("notion", "interpretation") and out.get("analyst") is not None:
+        out["analyst"] = normalize_analyst(out["analyst"])
 
     if label == "receptionWork" and out.get("corpusLocator") not in (None, ""):
         out["corpusLocator"] = _coerce_corpus_locator(out["corpusLocator"])
